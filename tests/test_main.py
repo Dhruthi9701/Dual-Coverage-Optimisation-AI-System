@@ -14,3 +14,10 @@ def test_check_env_passes_when_key_set(monkeypatch, capsys):
     cli.check_env()
     out = capsys.readouterr().out
     assert "test-key" in out
+
+
+def test_check_inputs_exits_when_files_missing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        cli.check_inputs()
+    assert exc.value.code == 1
