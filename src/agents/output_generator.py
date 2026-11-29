@@ -494,7 +494,8 @@ Re-run anytime: python main.py
     return path
 
 
-def run_output_generator():
+def run_output_generator() -> None:
+    """Load COB-ready state and generate all four output artifacts."""
     print("\n" + "="*50)
     print("DuCO-Agent | OUTPUT STATE")
     print("="*50)
