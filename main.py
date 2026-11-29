@@ -68,7 +68,8 @@ def check_inputs() -> None:
     print(f"  [ENV] All {len(required)} mock input files found.")
 
 
-def run_step_intake():
+def run_step_intake() -> dict:
+    """Execute Step 1: Intake and self-reflection agent."""
     print("\n" + "-"*54)
     print("  STEP 1 of 3 -- INTAKE AGENT")
     print("-"*54)
