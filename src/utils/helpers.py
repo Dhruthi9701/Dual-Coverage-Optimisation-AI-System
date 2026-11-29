@@ -22,11 +22,10 @@ def to_number(value) -> float:
         return float(value)
     if not value:
         return 0.0
-    cleaned = re.sub(r"[^\d.-]", "", str(value))
-    try:
-        return float(cleaned) if cleaned else 0.0
-    except ValueError:
+    match = re.search(r"-?\d[\d,]*(?:\.\d+)?", str(value))
+    if not match:
         return 0.0
+    return float(match.group(0).replace(",", ""))
 
 
 def image_to_base64(path: Path) -> tuple[str, str]:
