@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 load_dotenv()
 
 
-def print_banner():
+def print_banner() -> None:
+    """Print the DuCO-Agent ASCII startup banner."""
     print("""
 +======================================================+
 |                                                      |
