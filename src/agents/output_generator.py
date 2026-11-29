@@ -8,8 +8,6 @@ Produces:
   4. outputs/patient_briefing.txt
 """
 
-import json
-import os
 from pathlib import Path
 from datetime import date
 from fpdf import FPDF, XPos, YPos
@@ -18,6 +16,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
 import matplotlib.ticker
+
+from src.utils.helpers import format_inr, load_state, save_state, to_number
 
 STATE_PATH = Path("data/state.json")
 OUTPUT_DIR = Path("outputs")
@@ -80,7 +80,21 @@ def generate_aarav_preauth(state):
     surg = state.get("surgeon_estimate", {})
     cob  = state.get("cob_results", {}).get("aarav_surgery", {})
     bd   = cob.get("payment_breakdown", {})
+    tools = state.get("tool_calls", {})
+    plan_a = tools.get("plan_a", {})
+    plan_b = tools.get("plan_b", {})
     today = date.today().strftime("%d %B %Y")
+
+    patient_name = mri.get("patient_name") or surg.get("patient_name", "Aarav Sen")
+    patient_age  = mri.get("patient_age", "34 Years")
+    study_date   = mri.get("study_date", "N/A")
+    surgeon_name = surg.get("surgeon_name", "Dr. Kiran Rao")
+    hospital     = surg.get("hospital_name", "Apollo Orthopaedic & Sports Medicine Centre, Navi Mumbai")
+    primary_pol  = plan_b.get("policy_number", "PLB-2024-AS-00441")
+    sec_sub      = plan_a.get("subscriber_name", "Priya Sen")
+    icds         = mri.get("icd10_codes", [])
+    primary_icd  = icds[0] if len(icds) > 0 else "S83.511A -- ACL tear, right knee"
+    sec_icd      = icds[1] if len(icds) > 1 else "S83.211A -- Meniscus tear, right knee"
 
     pdf = LetterPDF("Insurer2 Plan B")
     pdf.add_page()
@@ -99,44 +113,41 @@ def generate_aarav_preauth(state):
 
     pdf.set_font("Helvetica", "B", 10)
     pdf.set_fill_color(255, 243, 205)
-    pdf.cell(0, 7, "  Subject: Pre-Auth Request -- ACL Reconstruction + Meniscectomy",
+    pdf.cell(0, 7, f"  Subject: Pre-Auth Request -- {surg.get('diagnosis', 'ACL Reconstruction + Meniscectomy')}",
              new_x=XPos.LMARGIN, new_y=YPos.NEXT, fill=True)
     pdf.ln(3)
 
     pdf.section_title("1. PATIENT & POLICY DETAILS")
     for k, v in [
-        ("Patient:", "Mr. Aarav Sen"),
-        ("DOB:", "12-Mar-1990  (Age: 34)"),
-        ("Policy No:", "PLB-2024-AS-00441"),
+        ("Patient:", patient_name),
+        ("Age:", patient_age),
+        ("Policy No:", primary_pol),
         ("Plan:", "Plan B -- Insurer2  (Primary Policyholder)"),
-        ("Secondary:", "Plan A -- Insurer1  (Dependent under Priya Sen)"),
-        ("Employer:", "TechCorp India Pvt. Ltd., Mumbai"),
+        ("Secondary:", f"Plan A -- Insurer1  (Dependent under {sec_sub})"),
     ]:
         pdf.kv(k, v)
     pdf.ln(2)
 
     pdf.section_title("2. CLINICAL JUSTIFICATION")
     diag = mri.get("primary_diagnosis", "Complete ACL tear, Right Knee")
+    findings = mri.get("findings", [])
     for k, v in [
         ("Primary Dx:", diag[:70]),
-        ("ICD-10:", "S83.511A -- ACL tear, right knee"),
-        ("Secondary Dx:", "Medial Meniscus Tear, Posterior Horn"),
-        ("ICD-10:", "S83.211A -- Meniscus tear, right knee"),
-        ("MRI Ref:", "RAD-2024-08821 | HealthScan Diagnostics | 12-May-2024"),
+        ("Primary ICD-10:", primary_icd[:70]),
+        ("Secondary ICD-10:", sec_icd[:70]),
+        ("MRI Date:", study_date),
     ]:
         pdf.kv(k, v)
     pdf.ln(2)
-    pdf.body(
-        "MRI confirms complete mid-substance ACL tear with pivot-shift bone contusions and "
-        "Grade III posterior horn medial meniscus tear. Surgical intervention is medically "
-        "necessary to restore knee stability and prevent further cartilage damage."
+    summary_text = (
+        " ".join(findings[:2])
+        if findings
+        else "MRI confirms complete ACL tear and medial meniscus tear. Surgical intervention is medically necessary."
     )
+    pdf.body(summary_text)
 
     pdf.section_title("3. PROPOSED PROCEDURES")
-    procedures = surg.get("procedures") or [
-        {"cpt_code": "CPT 29888", "description": "ACL Reconstruction (Arthroscopic)", "amount_inr": 350000},
-        {"cpt_code": "CPT 29881", "description": "Knee Arthroscopy with Meniscectomy",  "amount_inr": 100000},
-    ]
+    procedures = surg.get("procedures") or []
     pdf.set_font("Helvetica", "B", 9)
     pdf.set_fill_color(200, 212, 240)
     pdf.cell(32, 6, "CPT Code", fill=True, border=1)
@@ -145,16 +156,12 @@ def generate_aarav_preauth(state):
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "", 9)
     for p in procedures:
-        import re as _re
-        raw_amt = p.get("amount_inr", 0)
-        cleaned = _re.sub(r"[^\d.]", "", str(raw_amt))
-        amt = float(cleaned) if cleaned else 0
+        amt = to_number(p.get("amount_inr", 0))
         pdf.cell(32, 6, str(p.get("cpt_code", ""))[:12], border=1)
         pdf.cell(100, 6, str(p.get("description", ""))[:55], border=1)
         pdf.cell(0, 6, f"{amt:,.0f}", border=1, align="R",
                  new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    raw_total = surg.get("total_surgical_amount_inr", 450000)
-    total_surg = float(_re.sub(r"[^\d.]", "", str(raw_total))) if raw_total else 450000
+    total_surg = to_number(surg.get("total_surgical_amount_inr", 0))
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(132, 6, "TOTAL SURGICAL ESTIMATE", border=1, fill=True)
     pdf.cell(0, 6, f"{total_surg:,.0f}", border=1, fill=True, align="R",
@@ -163,21 +170,20 @@ def generate_aarav_preauth(state):
 
     pdf.section_title("4. TREATING PHYSICIAN & FACILITY")
     for k, v in [
-        ("Surgeon:", "Dr. Kiran Rao, MS Ortho, Fellowship Sports Medicine"),
-        ("Facility:", "Apollo Orthopaedic & Sports Medicine Centre, Navi Mumbai"),
-        ("Proposed Date:", "Within 30 days of pre-auth approval"),
-        ("Expected Stay:", "2 days"),
+        ("Surgeon:", surgeon_name),
+        ("Facility:", hospital),
+        ("Estimate Date:", surg.get("estimate_date", "N/A")),
     ]:
         pdf.kv(k, v)
     pdf.ln(2)
 
     pdf.section_title("5. DUAL COVERAGE -- COB NOTICE")
     pdf.body(
-        f"Plan B (Insurer2) is PRIMARY as Mr. Aarav Sen is the Primary Policyholder.\n"
+        f"Plan B (Insurer2) is PRIMARY as {patient_name} is the Primary Policyholder.\n"
         f"Plan A (Insurer1) is SECONDARY.\n\n"
-        f"  Plan B (Primary) pays  : Rs. {bd.get('primary_pays_inr', 405000):,.0f}\n"
-        f"  Plan A (Secondary) pays: Rs. {bd.get('secondary_pays_inr', 36000):,.0f}\n"
-        f"  Patient out-of-pocket  : Rs. {bd.get('patient_pays_inr', 9000):,.0f}"
+        f"  Plan B (Primary) pays  : Rs. {bd.get('primary_pays_inr', 0):,.0f}\n"
+        f"  Plan A (Secondary) pays: Rs. {bd.get('secondary_pays_inr', 0):,.0f}\n"
+        f"  Patient out-of-pocket  : Rs. {bd.get('patient_pays_inr', 0):,.0f}"
     )
 
     pdf.section_title("6. DECLARATION")
@@ -188,8 +194,8 @@ def generate_aarav_preauth(state):
     )
     pdf.ln(6)
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(80, 5, "Dr. Kiran Rao")
-    pdf.cell(0, 5, "Mr. Aarav Sen", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(80, 5, surgeon_name)
+    pdf.cell(0, 5, patient_name, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "", 8)
     pdf.cell(80, 5, "Treating Surgeon")
     pdf.cell(0, 5, "Policyholder -- Plan B", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
@@ -205,7 +211,20 @@ def generate_priya_preauth(state):
     pt   = state.get("pt_invoice", {})
     cob  = state.get("cob_results", {}).get("priya_pt", {})
     bd   = cob.get("payment_breakdown", {})
+    tools = state.get("tool_calls", {})
+    plan_a = tools.get("plan_a", {})
+    plan_b = tools.get("plan_b", {})
     today = date.today().strftime("%d %B %Y")
+
+    patient_name = pt.get("patient_name", "Priya Sen")
+    clinic_name  = pt.get("clinic_name", "CureMotion Physiotherapy Clinic")
+    invoice_date = pt.get("invoice_date", "N/A")
+    diagnosis    = pt.get("diagnosis_mentioned", "Chronic Low Back Pain -- Lumbar Region")
+    icds         = pt.get("inferred_icd10_codes", [])
+    icd_str      = icds[0] if icds else "M54.5 -- Low back pain"
+    primary_pol  = plan_a.get("policy_number", "PLA-2024-PS-00219")
+    sec_sub      = plan_b.get("subscriber_name", "Aarav Sen")
+    total_pt     = to_number(pt.get("total_amount_inr", 0))
 
     pdf = LetterPDF("Insurer1 Plan A")
     pdf.add_page()
@@ -224,88 +243,76 @@ def generate_priya_preauth(state):
 
     pdf.set_font("Helvetica", "B", 10)
     pdf.set_fill_color(255, 243, 205)
-    pdf.cell(0, 7, "  Subject: Claim Submission -- Physical Therapy (Chronic Back Pain)",
+    pdf.cell(0, 7, f"  Subject: Claim Submission -- Physical Therapy ({diagnosis[:45]})",
              new_x=XPos.LMARGIN, new_y=YPos.NEXT, fill=True)
     pdf.ln(3)
 
     pdf.section_title("1. PATIENT & POLICY DETAILS")
     for k, v in [
-        ("Patient:", "Mrs. Priya Sen"),
-        ("DOB:", "05-Sep-1992  (Age: 31)"),
-        ("Policy No:", "PLA-2024-PS-00219"),
+        ("Patient:", patient_name),
+        ("Policy No:", primary_pol),
         ("Plan:", "Plan A -- Insurer1  (Primary Policyholder)"),
-        ("Secondary:", "Plan B -- Insurer2  (Dependent under Aarav Sen)"),
-        ("Employer:", "FinServ Solutions Ltd., Mumbai"),
+        ("Secondary:", f"Plan B -- Insurer2  (Dependent under {sec_sub})"),
+        ("Status:", str(pt.get("payment_status", "unpaid")).capitalize()),
     ]:
         pdf.kv(k, v)
     pdf.ln(2)
 
     pdf.section_title("2. CLINICAL JUSTIFICATION")
     for k, v in [
-        ("Diagnosis:", "Chronic Low Back Pain -- Lumbar Region"),
-        ("ICD-10:", "M54.5 -- Low back pain"),
-        ("Referring Dr:", "Dr. Sunita Mehta, MD (Physical Medicine)"),
-        ("Clinic:", "CureMotion Physiotherapy, Andheri West, Mumbai"),
-        ("Period:", "01 Apr 2024 -- 18 May 2024  (14 sessions)"),
+        ("Diagnosis:", diagnosis[:70]),
+        ("ICD-10:", icd_str[:70]),
+        ("Clinic:", clinic_name[:70]),
+        ("Invoice Date:", invoice_date),
     ]:
         pdf.kv(k, v)
     pdf.ln(2)
     pdf.body(
-        "Mrs. Priya Sen presented with chronic lumbar back pain impacting occupational functioning. "
-        "A structured physiotherapy course was prescribed covering functional evaluation, "
-        "therapeutic exercise, manual therapy, and neuromuscular re-education -- all "
-        "evidence-based per NICE and APTA guidelines for chronic low back pain."
+        f"{patient_name} presented with {diagnosis.lower()}. "
+        "A structured physiotherapy course was delivered covering functional evaluation, "
+        "therapeutic exercise, manual therapy, and neuromuscular re-education."
     )
 
-    pdf.section_title("3. SERVICES & CPT CODES (Agent-Inferred)")
-    pdf.body("Note: Original invoice had no CPT codes. Codes below inferred by DuCO-Agent.")
-    rows = [
-        ("97161", "PT Evaluation -- High Complexity",         "1",  "2,000"),
-        ("97110", "Therapeutic Exercise (x10 sessions)",      "10", "15,000"),
-        ("97140", "Manual Therapy -- Spinal Mobilisation",    "2",  "4,000"),
-        ("97112", "Neuromuscular Re-education",               "1",  "2,000"),
-        ("97110", "Therapeutic Exercise + Dry Needling",      "1",  "2,500"),
-    ]
+    pdf.section_title("3. INFERRED CPT CODES & SERVICES")
+    pdf.body(pt.get("cpt_inference_note", "Original invoice had no CPT codes. Codes below inferred by DuCO-Agent."))
+    cpts = pt.get("inferred_cpt_codes", [])
     pdf.set_font("Helvetica", "B", 9)
     pdf.set_fill_color(200, 212, 240)
-    pdf.cell(28, 6, "CPT", fill=True, border=1)
-    pdf.cell(100, 6, "Service", fill=True, border=1)
-    pdf.cell(15, 6, "Units", fill=True, border=1)
-    pdf.cell(0,  6, "Rs.", fill=True, border=1, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(32, 6, "CPT Code", fill=True, border=1)
+    pdf.cell(0, 6, "Inferred Service Description", fill=True, border=1,
+             new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "", 9)
-    for code, desc, units, amt in rows:
-        pdf.cell(28, 6, code, border=1)
-        pdf.cell(100, 6, desc[:50], border=1)
-        pdf.cell(15, 6, units, border=1, align="C")
-        pdf.cell(0, 6, amt, border=1, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    for entry in cpts:
+        code, _, desc = str(entry).partition(":")
+        pdf.cell(32, 6, code.strip()[:12], border=1)
+        pdf.cell(0, 6, (desc or code).strip()[:75], border=1,
+                 new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(143, 6, "TOTAL (incl. GST 5%)", border=1, fill=True)
-    pdf.cell(0, 6, "30,000", border=1, fill=True, align="R",
+    pdf.cell(132, 6, "TOTAL INVOICED AMOUNT", border=1, fill=True)
+    pdf.cell(0, 6, f"{total_pt:,.0f}", border=1, fill=True, align="R",
              new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(3)
 
     pdf.section_title("4. DUAL COVERAGE -- COB NOTICE")
     pdf.body(
-        f"Plan A (Insurer1) is PRIMARY as Mrs. Priya Sen is the Primary Policyholder.\n"
+        f"Plan A (Insurer1) is PRIMARY as {patient_name} is the Primary Policyholder.\n"
         f"Plan B (Insurer2) is SECONDARY.\n\n"
-        f"  Plan A (Primary) pays  : Rs. {bd.get('primary_pays_inr', 24000):,.0f}\n"
-        f"  Plan B (Secondary) pays: Rs. {bd.get('secondary_pays_inr', 5400):,.0f}\n"
-        f"  Patient out-of-pocket  : Rs. {bd.get('patient_pays_inr', 600):,.0f}"
+        f"  Plan A (Primary) pays  : Rs. {bd.get('primary_pays_inr', 0):,.0f}\n"
+        f"  Plan B (Secondary) pays: Rs. {bd.get('secondary_pays_inr', 0):,.0f}\n"
+        f"  Patient out-of-pocket  : Rs. {bd.get('patient_pays_inr', 0):,.0f}"
     )
 
-    pdf.section_title("5. ATTACHMENTS & DECLARATION")
+    pdf.section_title("5. DECLARATION")
     pdf.body(
-        "Attached: Original invoice INV-2024-PT-0091 | Referral letter (Dr. Sunita Mehta) | "
-        "Claim Form 1A.\n\n"
         "I confirm the treatment was medically necessary and all information is accurate. "
         "Please process under Plan A and coordinate with Insurer2 for secondary claim."
     )
     pdf.ln(6)
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(80, 5, "Dr. Sunita Mehta")
-    pdf.cell(0, 5, "Mrs. Priya Sen", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(80, 5, clinic_name[:40])
+    pdf.cell(0, 5, patient_name, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_font("Helvetica", "", 8)
-    pdf.cell(80, 5, "Referring Physiatrist")
+    pdf.cell(80, 5, "Treating Physiotherapy Clinic")
     pdf.cell(0, 5, "Policyholder -- Plan A", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     pdf.output(str(path))
@@ -335,10 +342,11 @@ def generate_cost_flow_chart(state):
     fig.suptitle("DuCO-Agent -- Coordination of Benefits: Cost Flow",
                  fontsize=15, fontweight="bold", color="#19376C", y=0.97)
 
-    for ax, vals, labs, title, ymax in [
-        (axes[0], a_vals, a_labs, "Aarav Sen -- ACL Surgery (Rs. 4,50,000)", 520000),
-        (axes[1], p_vals, p_labs, "Priya Sen -- Physical Therapy (Rs. 30,000)", 36000),
+    for ax, vals, labs, title in [
+        (axes[0], a_vals, a_labs, f"Aarav Sen -- ACL Surgery ({format_inr(a_vals[0])})"),
+        (axes[1], p_vals, p_labs, f"Priya Sen -- Physical Therapy ({format_inr(p_vals[0])})"),
     ]:
+        ymax = max(vals) * 1.15 if max(vals) > 0 else 1000
         ax.set_facecolor("#FAFBFD")
         bars = ax.bar(labs, vals, color=cols, width=0.5, edgecolor="white", linewidth=1.5, zorder=3)
         for bar, val in zip(bars, vals):
@@ -346,7 +354,7 @@ def generate_cost_flow_chart(state):
                     f"Rs.{val:,.0f}", ha="center", va="bottom", fontsize=9, fontweight="bold")
         total = vals[0]
         for bar, val in zip(bars[1:], vals[1:]):
-            pct = round(val/total*100, 1)
+            pct = round(val/total*100, 1) if total > 0 else 0.0
             if bar.get_height() > ymax*0.04:
                 ax.text(bar.get_x() + bar.get_width()/2, bar.get_height()/2,
                         f"{pct}%", ha="center", va="center", fontsize=9,
@@ -394,6 +402,14 @@ def generate_patient_briefing(state):
     p    = cob.get("priya_pt",      {}).get("payment_breakdown", {})
     fam  = cob.get("family_summary", {})
 
+    a_billed = to_number(a.get("total_billed_inr", 0))
+    a_primary_coins = to_number(a.get("primary_coinsurance", 10))
+    a_primary_cov = 100 - a_primary_coins
+    a_single_oop = a_billed - to_number(a.get("primary_pays_inr", 0))
+
+    p_primary_coins = to_number(p.get("primary_coinsurance", 20))
+    p_primary_cov = 100 - p_primary_coins
+
     text = f"""
 DuCO-AGENT -- YOUR INSURANCE SUMMARY
 Plain Language Briefing for Aarav & Priya Sen
@@ -408,16 +424,16 @@ for your current medical bills. No jargon, just the numbers.
 ----------------------------------------------------------
 AARAV'S KNEE SURGERY (ACL + Meniscectomy)
 ----------------------------------------------------------
-Total surgeon bill          : Rs. {a.get('total_billed_inr',450000):,.0f}
+Total surgeon bill          : {format_inr(a_billed)}
 
 Your own policy (Plan B / Insurer2) pays FIRST:
-  Plan B pays               : Rs. {a.get('primary_pays_inr',405000):,.0f}  (90%)
-  Plan A picks up the rest  : Rs. {a.get('secondary_pays_inr',36000):,.0f}
+  Plan B pays               : {format_inr(a.get('primary_pays_inr', 0))}  ({a_primary_cov:g}%)
+  Plan A picks up the rest  : {format_inr(a.get('secondary_pays_inr', 0))}
 
-AARAV, YOU PAY              : Rs. {a.get('patient_pays_inr',9000):,.0f}  ONLY!
+AARAV, YOU PAY              : {format_inr(a.get('patient_pays_inr', 0))}  ONLY!
 
-Without dual cover you would have paid ~Rs. 90,000.
-With both plans: just Rs. {a.get('patient_pays_inr',9000):,.0f}.
+Without dual cover you would have paid {format_inr(a_single_oop)}.
+With both plans: just {format_inr(a.get('patient_pays_inr', 0))}.
 
 ACTION REQUIRED:
   Submit aarav_preauth_letter.pdf to Insurer2 (Plan B) NOW.
@@ -426,13 +442,13 @@ ACTION REQUIRED:
 ----------------------------------------------------------
 PRIYA'S PHYSIOTHERAPY BILL
 ----------------------------------------------------------
-Total clinic bill           : Rs. {p.get('total_billed_inr',30000):,.0f}
+Total clinic bill           : {format_inr(p.get('total_billed_inr', 0))}
 
 Your own policy (Plan A / Insurer1) pays FIRST:
-  Plan A pays               : Rs. {p.get('primary_pays_inr',24000):,.0f}  (80%)
-  Plan B picks up the rest  : Rs. {p.get('secondary_pays_inr',5400):,.0f}
+  Plan A pays               : {format_inr(p.get('primary_pays_inr', 0))}  ({p_primary_cov:g}%)
+  Plan B picks up the rest  : {format_inr(p.get('secondary_pays_inr', 0))}
 
-PRIYA, YOU PAY              : Rs. {p.get('patient_pays_inr',600):,.0f}  ONLY!
+PRIYA, YOU PAY              : {format_inr(p.get('patient_pays_inr', 0))}  ONLY!
 
 ACTION REQUIRED:
   Submit priya_preauth_letter.pdf + original invoice to Insurer1 (Plan A).
@@ -440,10 +456,10 @@ ACTION REQUIRED:
 ----------------------------------------------------------
 FAMILY TOTAL
 ----------------------------------------------------------
-Total medical bills         : Rs. {fam.get('total_billed_inr',480000):,.0f}
-Your family actually pays   : Rs. {fam.get('family_pays_inr',9600):,.0f}
-Money SAVED via dual cover  : Rs. {fam.get('total_savings_inr',470400):,.0f}
-                              ({fam.get('savings_percent',98.0)}% savings!)
+Total medical bills         : {format_inr(fam.get('total_billed_inr', 0))}
+Your family actually pays   : {format_inr(fam.get('family_pays_inr', 0))}
+Money SAVED via dual cover  : {format_inr(fam.get('total_savings_inr', 0))}
+                              ({fam.get('savings_percent', 0)}% savings!)
 
 ----------------------------------------------------------
 NEXT STEPS (in order)
@@ -456,7 +472,7 @@ NEXT STEPS (in order)
 
 ----------------------------------------------------------
 Generated by DuCO-Agent | {date.today().strftime('%d %B %Y')}
-Re-run anytime: python src/agents/intake_agent.py
+Re-run anytime: python main.py
 ----------------------------------------------------------
 """
     path.write_text(text.strip(), encoding="utf-8")
@@ -469,11 +485,7 @@ def run_output_generator():
     print("DuCO-Agent | OUTPUT STATE")
     print("="*50)
 
-    if not STATE_PATH.exists():
-        raise FileNotFoundError("data/state.json not found. Run cob_engine.py first.")
-
-    with open(STATE_PATH, "r", encoding="utf-8") as f:
-        state = json.load(f)
+    state = load_state(STATE_PATH)
 
     state["agent_state"] = "GENERATING_OUTPUTS"
 
@@ -490,8 +502,7 @@ def run_output_generator():
         "patient_briefing":     str(briefing),
     }
 
-    with open(STATE_PATH, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2, ensure_ascii=False)
+    save_state(state, STATE_PATH)
 
     print(f"\n  [STATE] Agent state -> {state['agent_state']}")
     print("="*50)
