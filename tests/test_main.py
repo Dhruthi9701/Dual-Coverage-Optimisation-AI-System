@@ -7,3 +7,10 @@ def test_check_env_exits_when_key_missing(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         cli.check_env()
     assert exc.value.code == 1
+
+
+def test_check_env_passes_when_key_set(monkeypatch, capsys):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-12345678")
+    cli.check_env()
+    out = capsys.readouterr().out
+    assert "test-key" in out
