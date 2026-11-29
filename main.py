@@ -95,7 +95,8 @@ def run_step_output() -> None:
     run_output_generator()
 
 
-def print_final_summary():
+def print_final_summary() -> None:
+    """Display a summary table of COB payouts and generated outputs."""
     from src.utils.helpers import load_state
     state_path = Path("data/state.json")
     if not state_path.exists():
