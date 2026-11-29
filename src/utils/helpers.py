@@ -12,7 +12,7 @@ import base64
 from pathlib import Path
 
 
-def to_number(value) -> float:
+def to_number(value: object) -> float:
     """
     Safely coerce any money value to float.
     Handles: int, float, "350000", "Rs. 3,50,000", "₹3,50,000", None, ""
