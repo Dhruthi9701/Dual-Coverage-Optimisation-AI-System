@@ -407,7 +407,8 @@ def generate_cost_flow_chart(state: dict) -> Path:
     return path
 
 
-def generate_patient_briefing(state):
+def generate_patient_briefing(state: dict) -> Path:
+    """Generate a plain-language text briefing for the patients."""
     print("  [OUTPUT] Generating patient briefing...")
     path = OUTPUT_DIR / "patient_briefing.txt"
     cob  = state.get("cob_results", {})
