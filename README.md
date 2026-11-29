@@ -230,3 +230,11 @@ The REFLECT state can loop back and correct earlier extractions before proceedin
 Replace `src/tools/insurer_api.py` mock responses with real insurer REST endpoints.
 Replace `data/mock_inputs/` with a document upload UI.
 The agent pipeline stays identical.
+
+---
+
+## Running Tests
+
+```bash
+pytest -v
+```
