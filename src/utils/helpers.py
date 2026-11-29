@@ -18,12 +18,15 @@ def to_number(value) -> float:
     Handles: int, float, "350000", "Rs. 3,50,000", "₹3,50,000", None, ""
     Returns 0.0 if nothing numeric can be extracted.
     """
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     if not value:
         return 0.0
-    cleaned = re.sub(r"[^\d.]", "", str(value))
-    return float(cleaned) if cleaned else 0.0
+    cleaned = re.sub(r"[^\d.-]", "", str(value))
+    try:
+        return float(cleaned) if cleaned else 0.0
+    except ValueError:
+        return 0.0
 
 
 def image_to_base64(path: Path) -> tuple[str, str]:
@@ -64,20 +67,21 @@ def save_state(state: dict, state_path: Path) -> None:
 def format_inr(amount) -> str:
     """Format a number as Indian Rupee string: 450000 -> 'Rs. 4,50,000'"""
     try:
-        n = int(to_number(amount))
+        n = int(round(to_number(amount)))
     except (ValueError, TypeError):
         return "Rs. 0"
 
+    sign = "-" if n < 0 else ""
     # Indian number formatting: last 3 digits, then groups of 2
-    s = str(n)
+    s = str(abs(n))
     if len(s) <= 3:
-        return f"Rs. {s}"
+        return f"{sign}Rs. {s}"
     result = s[-3:]
     s = s[:-3]
     while s:
         result = s[-2:] + "," + result
         s = s[:-2]
-    return f"Rs. {result.lstrip(',')}"
+    return f"{sign}Rs. {result.lstrip(',')}"
 
 
 def strip_json_fences(text: str) -> str:
