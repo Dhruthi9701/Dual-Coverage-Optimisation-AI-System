@@ -47,3 +47,8 @@ def test_call_tool_dispatcher_and_unknown_tool():
 
     with pytest.raises(ValueError):
         call_tool("nonexistent_tool")
+
+
+def test_verify_coverage_unknown_plan_raises():
+    with pytest.raises(ValueError):
+        verify_coverage("Bad_Plan", ["29888"])
