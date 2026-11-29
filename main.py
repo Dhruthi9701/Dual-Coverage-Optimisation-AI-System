@@ -131,7 +131,8 @@ def print_final_summary() -> None:
     print("+======================================================+")
 
 
-def main():
+def main() -> None:
+    """Parse CLI arguments and run the requested DuCO-Agent pipeline step(s)."""
     print_banner()
     parser = argparse.ArgumentParser(description="DuCO-Agent pipeline runner")
     parser.add_argument("--step", choices=["intake","cob","output"], default=None,
