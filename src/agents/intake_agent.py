@@ -59,6 +59,10 @@ def ask_gemini(system_prompt: str, user_content: list) -> str:
 
     Accepts the content-block format: {"type": "text", ...} / {"type": "image", ...}.
     """
+    for block in user_content:
+        if block.get("type") not in ("text", "image"):
+            raise ValueError(f"Unsupported content block type: {block.get('type')}")
+
     from google.genai import types
 
     parts = []
@@ -69,8 +73,6 @@ def ask_gemini(system_prompt: str, user_content: list) -> str:
             src = block["source"]
             image_bytes = base64.standard_b64decode(src["data"])
             parts.append(types.Part.from_bytes(data=image_bytes, mime_type=src["media_type"]))
-        else:
-            raise ValueError(f"Unsupported content block type: {block['type']}")
 
     client = _get_gemini_client()
     response = client.models.generate_content(
