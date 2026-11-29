@@ -332,7 +332,8 @@ def generate_priya_preauth(state: dict) -> Path:
     return path
 
 
-def generate_cost_flow_chart(state):
+def generate_cost_flow_chart(state: dict) -> Path:
+    """Generate the dual-coverage cost breakdown bar chart PNG."""
     print("  [OUTPUT] Generating cost flow chart...")
     path = OUTPUT_DIR / "cost_flow_chart.png"
     cob  = state.get("cob_results", {})
