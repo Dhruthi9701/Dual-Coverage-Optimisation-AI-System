@@ -10,7 +10,12 @@ Produces:
 
 from pathlib import Path
 from datetime import date
-from fpdf import FPDF, XPos, YPos
+from fpdf import FPDF
+try:
+    from fpdf import XPos, YPos
+    _NEXT_LINE = {"new_x": XPos.LMARGIN, "new_y": YPos.NEXT}
+except ImportError:
+    _NEXT_LINE = {"ln": 1}
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -38,7 +43,7 @@ class LetterPDF(FPDF):
         self.set_text_color(255, 255, 255)
         self.set_xy(0, 7)
         self.cell(210, 12, "DuCO-Agent | Pre-Authorization Request",
-                  new_x=XPos.LMARGIN, new_y=YPos.NEXT, align="C")
+                  **_NEXT_LINE, align="C")
         self.set_text_color(0, 0, 0)
         self.set_y(36)  # force cursor well below the blue bar
 
@@ -56,7 +61,7 @@ class LetterPDF(FPDF):
         self.set_fill_color(220, 228, 248)
         self.set_text_color(25, 55, 115)
         self.cell(0, 7, f"  {title}",
-                  new_x=XPos.LMARGIN, new_y=YPos.NEXT, fill=True)
+                  **_NEXT_LINE, fill=True)
         self.set_text_color(0, 0, 0)
         self.ln(2)
 
@@ -65,7 +70,7 @@ class LetterPDF(FPDF):
         self.cell(55, 6, key)
         self.set_font("Helvetica", "", 9)
         self.cell(0, 6, str(value)[:80],
-                  new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+                  **_NEXT_LINE)
 
     def body(self, text):
         self.set_font("Helvetica", "", 9)
@@ -100,21 +105,21 @@ def generate_aarav_preauth(state):
     pdf.add_page()
 
     pdf.set_font("Helvetica", "", 9)
-    pdf.cell(0, 5, f"Date: {today}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.cell(0, 5, "Ref: PRE-AUTH/DUCO/2024/ACL/001", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, f"Date: {today}", **_NEXT_LINE)
+    pdf.cell(0, 5, "Ref: PRE-AUTH/DUCO/2024/ACL/001", **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(0, 5, "To,", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, "To,", **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 9)
     for line in ["The Pre-Authorization Dept.", "Insurer2 - Plan B (Corporate Health)", "Mumbai, Maharashtra"]:
-        pdf.cell(0, 5, line, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.cell(0, 5, line, **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 10)
     pdf.set_fill_color(255, 243, 205)
     pdf.cell(0, 7, f"  Subject: Pre-Auth Request -- {surg.get('diagnosis', 'ACL Reconstruction + Meniscectomy')}",
-             new_x=XPos.LMARGIN, new_y=YPos.NEXT, fill=True)
+             **_NEXT_LINE, fill=True)
     pdf.ln(3)
 
     pdf.section_title("1. PATIENT & POLICY DETAILS")
@@ -153,19 +158,19 @@ def generate_aarav_preauth(state):
     pdf.cell(32, 6, "CPT Code", fill=True, border=1)
     pdf.cell(100, 6, "Description", fill=True, border=1)
     pdf.cell(0, 6, "Amount (Rs.)", fill=True, border=1,
-             new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+             **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 9)
     for p in procedures:
         amt = to_number(p.get("amount_inr", 0))
         pdf.cell(32, 6, str(p.get("cpt_code", ""))[:12], border=1)
         pdf.cell(100, 6, str(p.get("description", ""))[:55], border=1)
         pdf.cell(0, 6, f"{amt:,.0f}", border=1, align="R",
-                 new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+                 **_NEXT_LINE)
     total_surg = to_number(surg.get("total_surgical_amount_inr", 0))
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(132, 6, "TOTAL SURGICAL ESTIMATE", border=1, fill=True)
     pdf.cell(0, 6, f"{total_surg:,.0f}", border=1, fill=True, align="R",
-             new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+             **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.section_title("4. TREATING PHYSICIAN & FACILITY")
@@ -195,10 +200,10 @@ def generate_aarav_preauth(state):
     pdf.ln(6)
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(80, 5, surgeon_name)
-    pdf.cell(0, 5, patient_name, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, patient_name, **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 8)
     pdf.cell(80, 5, "Treating Surgeon")
-    pdf.cell(0, 5, "Policyholder -- Plan B", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, "Policyholder -- Plan B", **_NEXT_LINE)
 
     pdf.output(str(path))
     print(f"  [OUTPUT] Saved -> {path}")
@@ -230,21 +235,21 @@ def generate_priya_preauth(state):
     pdf.add_page()
 
     pdf.set_font("Helvetica", "", 9)
-    pdf.cell(0, 5, f"Date: {today}", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    pdf.cell(0, 5, "Ref: PRE-AUTH/DUCO/2024/PT/002", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, f"Date: {today}", **_NEXT_LINE)
+    pdf.cell(0, 5, "Ref: PRE-AUTH/DUCO/2024/PT/002", **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(0, 5, "To,", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, "To,", **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 9)
     for line in ["The Claims & Pre-Auth Dept.", "Insurer1 - Plan A (Corporate Health)", "Mumbai, Maharashtra"]:
-        pdf.cell(0, 5, line, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.cell(0, 5, line, **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 10)
     pdf.set_fill_color(255, 243, 205)
     pdf.cell(0, 7, f"  Subject: Claim Submission -- Physical Therapy ({diagnosis[:45]})",
-             new_x=XPos.LMARGIN, new_y=YPos.NEXT, fill=True)
+             **_NEXT_LINE, fill=True)
     pdf.ln(3)
 
     pdf.section_title("1. PATIENT & POLICY DETAILS")
@@ -280,17 +285,17 @@ def generate_priya_preauth(state):
     pdf.set_fill_color(200, 212, 240)
     pdf.cell(32, 6, "CPT Code", fill=True, border=1)
     pdf.cell(0, 6, "Inferred Service Description", fill=True, border=1,
-             new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+             **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 9)
     for entry in cpts:
         code, _, desc = str(entry).partition(":")
         pdf.cell(32, 6, code.strip()[:12], border=1)
         pdf.cell(0, 6, (desc or code).strip()[:75], border=1,
-                 new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+                 **_NEXT_LINE)
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(132, 6, "TOTAL INVOICED AMOUNT", border=1, fill=True)
     pdf.cell(0, 6, f"{total_pt:,.0f}", border=1, fill=True, align="R",
-             new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+             **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.section_title("4. DUAL COVERAGE -- COB NOTICE")
@@ -310,10 +315,10 @@ def generate_priya_preauth(state):
     pdf.ln(6)
     pdf.set_font("Helvetica", "B", 9)
     pdf.cell(80, 5, clinic_name[:40])
-    pdf.cell(0, 5, patient_name, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, patient_name, **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 8)
     pdf.cell(80, 5, "Treating Physiotherapy Clinic")
-    pdf.cell(0, 5, "Policyholder -- Plan A", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(0, 5, "Policyholder -- Plan A", **_NEXT_LINE)
 
     pdf.output(str(path))
     print(f"  [OUTPUT] Saved -> {path}")
