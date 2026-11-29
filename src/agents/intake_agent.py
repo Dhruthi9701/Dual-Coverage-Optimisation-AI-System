@@ -43,6 +43,7 @@ def _get_gemini_client():
 # ─────────────────────────────────────────────────────────────
 
 def read_text_file(path: Path) -> str:
+    """Read a UTF-8 plain-text input file."""
     return path.read_text(encoding="utf-8")
 
 
