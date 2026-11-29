@@ -75,3 +75,9 @@ def test_format_inr_zero_and_crores():
 def test_parse_llm_json_plain_code_fence():
     fenced = '```\n{"status": "ok"}\n```'
     assert parse_llm_json(fenced) == {"status": "ok"}
+
+
+def test_parse_llm_json_invalid_raises():
+    import json
+    with pytest.raises(json.JSONDecodeError):
+        parse_llm_json("not valid json")
