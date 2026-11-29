@@ -86,7 +86,8 @@ def run_step_cob(force: bool = False) -> dict:
     return run_cob_engine(force=force)
 
 
-def run_step_output():
+def run_step_output() -> None:
+    """Execute Step 3: PDF, chart, and briefing output generator."""
     print("\n" + "-"*54)
     print("  STEP 3 of 3 -- OUTPUT GENERATOR")
     print("-"*54)
