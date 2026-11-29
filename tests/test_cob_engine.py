@@ -59,3 +59,20 @@ def test_calculate_cob_payment_zero_billed():
     assert res["secondary_pays_inr"] == 0
     assert res["patient_pays_inr"] == 0
     assert audit_cob_math(res)["audit_passed"] is True
+
+
+def test_calculate_cob_payment_primary_oop_cap():
+    primary = {
+        "coinsurance_percent": 50.0,
+        "deductible_remaining_inr": 0.0,
+        "out_of_pocket_max_inr": 5000.0,
+        "out_of_pocket_met_inr": 0.0,
+    }
+    secondary = {
+        "coinsurance_percent": 20.0,
+        "out_of_pocket_max_inr": 50000.0,
+        "out_of_pocket_met_inr": 0.0,
+    }
+    res = calculate_cob_payment(20000, primary, secondary, "Test")
+    assert res["primary_pays_inr"] == 15000
+    assert audit_cob_math(res)["audit_passed"] is True
