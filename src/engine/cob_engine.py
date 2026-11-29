@@ -180,7 +180,8 @@ def audit_cob_math(cob_result: dict) -> dict:
 # MAIN COB AGENT
 # ─────────────────────────────────────────────────────────────
 
-def run_cob_engine(force: bool = False):
+def run_cob_engine(force: bool = False) -> dict:
+    """Run COB reasoning using insurer_api tools and persist results to state.json."""
     print("\n" + "="*50)
     print("DuCO-Agent | COB_REASONING STATE")
     print("="*50)
