@@ -21,3 +21,9 @@ def test_check_inputs_exits_when_files_missing(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         cli.check_inputs()
     assert exc.value.code == 1
+
+
+def test_print_final_summary_noop_when_state_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    cli.print_final_summary()
+    assert capsys.readouterr().out == ""
