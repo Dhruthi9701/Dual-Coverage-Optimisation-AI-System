@@ -32,6 +32,7 @@ pip install -r requirements.txt
 # 2. Set your Gemini API key (free at aistudio.google.com)
 set GEMINI_API_KEY=your-key-here        # Windows
 export GEMINI_API_KEY=your-key-here     # Mac/Linux
+# Or add GEMINI_API_KEY=... to a .env file (loaded automatically)
 
 # 3. Generate mock input files
 python scripts/generate_mock_inputs.py
