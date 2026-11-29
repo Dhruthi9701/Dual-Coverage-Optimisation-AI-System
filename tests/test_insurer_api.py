@@ -65,3 +65,11 @@ def test_request_pre_authorization_denied_for_uncovered_cpt():
     )
     assert res.decision == "denied"
     assert "99999" in res.denial_reason
+
+
+def test_request_pre_authorization_preserves_condition_order():
+    res = request_pre_authorization(
+        "Insurer2_PlanB", ["29888", "29881"], "Aarav Sen", ["S83.511A"]
+    )
+    assert len(res.conditions) == len(set(res.conditions))
+    assert res.conditions[0].startswith("MRI confirmation")
