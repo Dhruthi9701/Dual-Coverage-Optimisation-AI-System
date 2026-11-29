@@ -6,18 +6,36 @@ validates completeness, and saves state to data/state.json
 """
 
 import os
-import re
 import json
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from google import genai
-from google.genai import types
+
+from src.utils.helpers import (
+    image_to_base64,
+    parse_llm_json,
+    save_state,
+    to_number,
+)
 
 DATA_DIR   = Path("data/mock_inputs")
 STATE_PATH = Path("data/state.json")
 
-client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 MODEL_NAME = "gemini-3.6-flash"
+_client = None
+
+
+def _get_gemini_client():
+    """Lazily initialize the Gemini client so module import never fails."""
+    global _client
+    if _client is None:
+        from google import genai
+
+        api_key = os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            raise EnvironmentError("GEMINI_API_KEY environment variable is not set.")
+        _client = genai.Client(api_key=api_key)
+    return _client
 
 
 # ─────────────────────────────────────────────────────────────
@@ -30,48 +48,18 @@ def read_text_file(path: Path) -> str:
 
 def read_pdf_as_text(path: Path) -> str:
     """Extract all text from a PDF using PyMuPDF."""
-    import fitz  # PyMuPDF
-    doc = fitz.open(str(path))
-    text = ""
-    for page in doc:
-        text += page.get_text()
-    doc.close()
-    return text
-
-
-def image_to_base64(path: Path) -> tuple[str, str]:
-    """Return (base64_data, media_type) for an image file."""
-    suffix = path.suffix.lower()
-    media_type_map = {
-        ".png":  "image/png",
-        ".jpg":  "image/jpeg",
-        ".jpeg": "image/jpeg",
-    }
-    media_type = media_type_map.get(suffix, "image/jpeg")
-    data = base64.standard_b64encode(path.read_bytes()).decode("utf-8")
-    return data, media_type
-
-
-def to_number(value) -> float:
-    """Coerce a possibly-string/None money value into a number.
-    Handles 350000, "350000", "₹3,50,000", "Rs. 3,50,000", and None —
-    returns 0 if nothing numeric can be found."""
-    if isinstance(value, (int, float)):
-        return value
-    if value is None:
-        return 0
-    digits = re.sub(r"[^\d.]", "", str(value))
-    return float(digits) if digits else 0
+    import pymupdf
+    with pymupdf.open(str(path)) as doc:
+        return "".join(page.get_text() for page in doc)
 
 
 def ask_gemini(system_prompt: str, user_content: list) -> str:
     """Send a message to Gemini and return the text response.
 
-    Accepts the SAME content-block format the rest of this file already
-    uses (Anthropic-style: {"type": "text", ...} / {"type": "image", ...}),
-    so none of the extract_* functions below needed to change — only this
-    adapter and the client setup at the top did.
+    Accepts the content-block format: {"type": "text", ...} / {"type": "image", ...}.
     """
+    from google.genai import types
+
     parts = []
     for block in user_content:
         if block["type"] == "text":
@@ -83,6 +71,7 @@ def ask_gemini(system_prompt: str, user_content: list) -> str:
         else:
             raise ValueError(f"Unsupported content block type: {block['type']}")
 
+    client = _get_gemini_client()
     response = client.models.generate_content(
         model=MODEL_NAME,
         contents=parts,
@@ -113,12 +102,7 @@ Extract the following from this voice transcript and return ONLY a JSON object, 
 }"""
 
     result = ask_gemini(prompt, [{"type": "text", "text": text}])
-    try:
-        return json.loads(result)
-    except json.JSONDecodeError:
-        # Strip markdown fences if present (kept as a safety net)
-        clean = result.strip().removeprefix("```json").removesuffix("```").strip()
-        return json.loads(clean)
+    return parse_llm_json(result)
 
 
 def extract_mri_report(path: Path) -> dict:
@@ -139,11 +123,7 @@ Extract the following from this MRI radiology report and return ONLY a JSON obje
 }"""
 
     result = ask_gemini(prompt, [{"type": "text", "text": text}])
-    try:
-        return json.loads(result)
-    except json.JSONDecodeError:
-        clean = result.strip().removeprefix("```json").removesuffix("```").strip()
-        return json.loads(clean)
+    return parse_llm_json(result)
 
 
 def extract_pt_invoice(path: Path) -> dict:
@@ -182,11 +162,7 @@ Return:
         prompt,
         [{"type": "image", "source": {"type": "base64", "media_type": media_type, "data": img_data}}],
     )
-    try:
-        return json.loads(result)
-    except json.JSONDecodeError:
-        clean = result.strip().removeprefix("```json").removesuffix("```").strip()
-        return json.loads(clean)
+    return parse_llm_json(result)
 
 
 def extract_surgeon_estimate(path: Path) -> dict:
@@ -222,11 +198,7 @@ in the image — an empty or shorter "procedures" list is correct if that's all 
         prompt,
         [{"type": "image", "source": {"type": "base64", "media_type": media_type, "data": img_data}}],
     )
-    try:
-        return json.loads(result)
-    except json.JSONDecodeError:
-        clean = result.strip().removeprefix("```json").removesuffix("```").strip()
-        return json.loads(clean)
+    return parse_llm_json(result)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -256,9 +228,10 @@ output that was already extracted by an earlier AI step, and your job is to catc
 mistakes — do not assume it is correct.
 
 TASK 1 — Patient identity check:
-The user_query transcript is a first-person recording. The speaker says "I need my knee
-operated on soon, and Priya has some physical therapy bills." Cross-reference this against
-the MRI report's patient (the knee-surgery patient) to determine who the speaker actually is.
+The user_query transcript is a first-person recording where the speaker refers to their own
+upcoming procedure and another family member's bills. Cross-reference the procedures mentioned
+in user_query against the clinical evidence (such as the MRI report and surgeon estimate) to
+determine who the first-person speaker actually is.
 If user_query.patient_requesting does not match, correct it and explain why in one sentence.
 
 TASK 2 — Re-ground the surgeon estimate against the attached image:
@@ -281,11 +254,7 @@ Return ONLY this JSON, no extra text:
     ]
 
     result = ask_gemini(system_prompt, user_content)
-    try:
-        audit = json.loads(result)
-    except json.JSONDecodeError:
-        clean = result.strip().removeprefix("```json").removesuffix("```").strip()
-        audit = json.loads(clean)
+    audit = parse_llm_json(result)
 
     # --- Apply corrections (the agent acting on its own reflection) ---
     if audit.get("corrected_patient_requesting"):
@@ -362,11 +331,17 @@ def run_intake_agent():
     # --- State transition: start ---
     state = {"agent_state": "INTAKE", "validation_status": "PENDING"}
 
-    # --- Extract all 4 inputs ---
-    state["user_query"]       = extract_user_query(DATA_DIR / "user_query.txt")
-    state["mri_report"]       = extract_mri_report(DATA_DIR / "aarav_mri_report.pdf")
-    state["pt_invoice"]       = extract_pt_invoice(DATA_DIR / "priya_pt_invoice.png")
-    state["surgeon_estimate"] = extract_surgeon_estimate(DATA_DIR / "surgeon_estimate.jpg")
+    # --- Extract all 4 inputs concurrently ---
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        fut_query = executor.submit(extract_user_query, DATA_DIR / "user_query.txt")
+        fut_mri   = executor.submit(extract_mri_report, DATA_DIR / "aarav_mri_report.pdf")
+        fut_pt    = executor.submit(extract_pt_invoice, DATA_DIR / "priya_pt_invoice.png")
+        fut_surg  = executor.submit(extract_surgeon_estimate, DATA_DIR / "surgeon_estimate.jpg")
+
+        state["user_query"]       = fut_query.result()
+        state["mri_report"]       = fut_mri.result()
+        state["pt_invoice"]       = fut_pt.result()
+        state["surgeon_estimate"] = fut_surg.result()
 
     # --- State transition: reflection / self-audit ---
     state["agent_state"] = "REFLECTING"
@@ -390,9 +365,7 @@ def run_intake_agent():
     state["agent_state"] = "COB_READY" if state["validation_status"] == "COMPLETE" else "INTAKE_FAILED"
 
     # --- Save state ---
-    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(STATE_PATH, "w", encoding="utf-8") as f:
-        json.dump(state, f, indent=2, ensure_ascii=False)
+    save_state(state, STATE_PATH)
 
     print(f"\n  [STATE] Saved to {STATE_PATH}")
     print(f"  [STATE] Agent state → {state['agent_state']}")
