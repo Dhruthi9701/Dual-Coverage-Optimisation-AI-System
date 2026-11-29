@@ -82,3 +82,10 @@ def test_generate_cost_flow_chart_zero_totals(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(output_generator, "OUTPUT_DIR", tmp_path)
     chart = output_generator.generate_cost_flow_chart({"cob_results": {}})
     assert chart.exists() and chart.stat().st_size > 0
+
+
+def test_run_output_generator_missing_state_raises(tmp_path: Path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(output_generator, "STATE_PATH", tmp_path / "missing.json")
+    with pytest.raises(FileNotFoundError):
+        output_generator.run_output_generator()
