@@ -48,7 +48,8 @@ class LetterPDF(FPDF):
         self.set_text_color(0, 0, 0)
         self.set_y(36)  # force cursor well below the blue bar
 
-    def footer(self):
+    def footer(self) -> None:
+        """Render confidentiality notice and page number in the footer."""
         self.set_y(-14)
         self.set_font("Helvetica", "I", 8)
         self.set_text_color(130, 130, 130)
