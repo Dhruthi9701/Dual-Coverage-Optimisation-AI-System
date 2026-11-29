@@ -76,3 +76,15 @@ def test_calculate_cob_payment_primary_oop_cap():
     res = calculate_cob_payment(20000, primary, secondary, "Test")
     assert res["primary_pays_inr"] == 15000
     assert audit_cob_math(res)["audit_passed"] is True
+
+
+def test_audit_cob_math_detects_discrepancy():
+    bad = {
+        "total_billed_inr": 1000,
+        "primary_pays_inr": 500,
+        "secondary_pays_inr": 200,
+        "patient_pays_inr": 100,
+    }
+    audit = audit_cob_math(bad)
+    assert audit["audit_passed"] is False
+    assert audit["discrepancy_inr"] == 200
