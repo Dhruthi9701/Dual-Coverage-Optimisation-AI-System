@@ -36,3 +36,10 @@ def test_validate_extracted_state_partial_issues():
     }
     issues = validate_extracted_state(partial)
     assert len(issues) == 2
+
+
+def test_ask_gemini_rejects_unsupported_block_type():
+    import pytest
+    from src.agents.intake_agent import ask_gemini
+    with pytest.raises(ValueError, match="Unsupported content block type"):
+        ask_gemini("sys", [{"type": "audio", "source": {}}])
