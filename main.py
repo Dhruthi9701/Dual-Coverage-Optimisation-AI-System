@@ -14,12 +14,15 @@ Agent State Machine:
            -> GENERATING_OUTPUTS -> DONE
 """
 
+import os
 import sys
 import time
 import argparse
 from pathlib import Path
+from dotenv import load_dotenv
 
 sys.path.insert(0, str(Path(__file__).parent))
+load_dotenv()
 
 
 def print_banner():
@@ -37,7 +40,6 @@ def print_banner():
 
 
 def check_env():
-    import os
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         print("  [ERROR] GEMINI_API_KEY environment variable is not set.")
@@ -71,12 +73,12 @@ def run_step_intake():
     return run_intake_agent()
 
 
-def run_step_cob():
+def run_step_cob(force: bool = False):
     print("\n" + "-"*54)
     print("  STEP 2 of 3 -- COB ENGINE")
     print("-"*54)
     from src.engine.cob_engine import run_cob_engine
-    return run_cob_engine()
+    return run_cob_engine(force=force)
 
 
 def run_step_output():
@@ -88,12 +90,11 @@ def run_step_output():
 
 
 def print_final_summary():
-    import json
+    from src.utils.helpers import load_state
     state_path = Path("data/state.json")
     if not state_path.exists():
         return
-    with open(state_path) as f:
-        state = json.load(f)
+    state = load_state(state_path)
 
     cob  = state.get("cob_results", {})
     a    = cob.get("aarav_surgery", {}).get("payment_breakdown", {})
@@ -105,15 +106,15 @@ def print_final_summary():
 +======================================================+
 |              DUCO-AGENT PIPELINE COMPLETE            |
 +======================================================+""")
-    print(f"|  Aarav Surgery  -> Insurer2 pays: Rs.{a.get('primary_pays_inr',405000):>10,.0f}       |")
-    print(f"|                    Insurer1 pays: Rs.{a.get('secondary_pays_inr',36000):>10,.0f}       |")
-    print(f"|                    Aarav pays  : Rs.{a.get('patient_pays_inr',9000):>10,.0f}       |")
+    print(f"|  Aarav Surgery  -> Insurer2 pays: Rs.{a.get('primary_pays_inr', 0):>10,.0f}       |")
+    print(f"|                    Insurer1 pays: Rs.{a.get('secondary_pays_inr', 0):>10,.0f}       |")
+    print(f"|                    Aarav pays  : Rs.{a.get('patient_pays_inr', 0):>10,.0f}       |")
     print(f"|------------------------------------------------------|")
-    print(f"|  Priya PT Bills -> Insurer1 pays: Rs.{p.get('primary_pays_inr',24000):>10,.0f}       |")
-    print(f"|                    Insurer2 pays: Rs.{p.get('secondary_pays_inr',5400):>10,.0f}       |")
-    print(f"|                    Priya pays  : Rs.{p.get('patient_pays_inr',600):>10,.0f}       |")
+    print(f"|  Priya PT Bills -> Insurer1 pays: Rs.{p.get('primary_pays_inr', 0):>10,.0f}       |")
+    print(f"|                    Insurer2 pays: Rs.{p.get('secondary_pays_inr', 0):>10,.0f}       |")
+    print(f"|                    Priya pays  : Rs.{p.get('patient_pays_inr', 0):>10,.0f}       |")
     print(f"|------------------------------------------------------|")
-    print(f"|  Family SAVES   : Rs.{fam.get('total_savings_inr',470400):>10,.0f} ({fam.get('savings_percent',98.0)}%)       |")
+    print(f"|  Family SAVES   : Rs.{fam.get('total_savings_inr', 0):>10,.0f} ({fam.get('savings_percent', 0.0)}%)       |")
     print(f"|------------------------------------------------------|")
     print(f"|  Outputs in outputs/ folder:                         |")
     for key in ["aarav_preauth_letter","priya_preauth_letter","cost_flow_chart","patient_briefing"]:
@@ -128,22 +129,25 @@ def main():
     parser = argparse.ArgumentParser(description="DuCO-Agent pipeline runner")
     parser.add_argument("--step", choices=["intake","cob","output"], default=None,
                         help="Run one step only (default: full pipeline)")
+    parser.add_argument("--force", action="store_true",
+                        help="Proceed with COB step even if intake validation failed")
     args = parser.parse_args()
 
     t0 = time.time()
     print("\n  [PRE-FLIGHT CHECKS]")
-    check_env()
-    check_inputs()
+    if args.step in (None, "intake"):
+        check_env()
+        check_inputs()
 
     if args.step == "intake":
         run_step_intake()
     elif args.step == "cob":
-        run_step_cob()
+        run_step_cob(force=args.force)
     elif args.step == "output":
         run_step_output()
     else:
         run_step_intake()
-        run_step_cob()
+        run_step_cob(force=args.force)
         run_step_output()
         print_final_summary()
 
