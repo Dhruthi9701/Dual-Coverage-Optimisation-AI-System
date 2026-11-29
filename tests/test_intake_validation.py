@@ -1,0 +1,27 @@
+from src.agents.intake_agent import validate_extracted_state
+
+
+def test_validate_extracted_state_complete():
+    valid_state = {
+        "mri_report": {
+            "primary_diagnosis": "Complete ACL tear",
+            "icd10_codes": ["S83.511A: ACL tear"],
+        },
+        "pt_invoice": {
+            "inferred_cpt_codes": ["97110: Therapeutic exercise"],
+            "total_amount_inr": 30000,
+        },
+        "surgeon_estimate": {
+            "procedures": [{"cpt_code": "29888", "amount_inr": 350000}],
+            "total_surgical_amount_inr": 350000,
+        },
+        "user_query": {
+            "insurers_mentioned": ["Insurer1", "Insurer2"],
+        },
+    }
+    assert validate_extracted_state(valid_state) == []
+
+
+def test_validate_extracted_state_flags_missing_fields():
+    issues = validate_extracted_state({})
+    assert len(issues) == 7
