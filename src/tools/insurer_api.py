@@ -11,7 +11,7 @@ Tool interface follows a standard schema so the COB engine
 can call either insurer with identical syntax.
 """
 
-import json
+import hashlib
 import time
 from dataclasses import dataclass, asdict
 from typing import Optional
@@ -170,8 +170,13 @@ def request_pre_authorization(
     In production this triggers an async review workflow.
     """
     start = time.time()
-    plan = _PLAN_DB.get(plan_key, {})
-    insurer = plan.get("insurer", plan_key)
+    if plan_key not in _PLAN_DB:
+        raise ValueError(
+            f"[Insurer API] Plan '{plan_key}' not found. "
+            f"Available: {list(_PLAN_DB.keys())}"
+        )
+    plan = _PLAN_DB[plan_key]
+    insurer = plan["insurer"]
 
     required_cpts = plan.get("pre_auth_required_cpts", [])
     auth_needed = [c for c in cpt_codes if c in required_cpts]
@@ -213,7 +218,6 @@ def request_pre_authorization(
         all_conditions.extend(rule.get("conditions", []))
 
     # Generate auth number
-    import hashlib
     auth_hash = hashlib.md5(
         f"{plan_key}{patient_name}{''.join(cpt_codes)}".encode()
     ).hexdigest()[:8].upper()
@@ -226,7 +230,7 @@ def request_pre_authorization(
         decision="approved",
         auth_number=auth_number,
         validity_days=90,
-        conditions=list(set(all_conditions)),
+        conditions=list(dict.fromkeys(all_conditions)),
         denial_reason=None,
         response_time_ms=int((time.time() - start) * 1000) + 8,
     )
@@ -238,7 +242,12 @@ def verify_coverage(plan_key: str, cpt_codes: list[str]) -> dict:
     Simulates GET /api/v1/coverage/verify
     Checks which CPT codes are covered and which need pre-auth.
     """
-    plan = _PLAN_DB.get(plan_key, {})
+    if plan_key not in _PLAN_DB:
+        raise ValueError(
+            f"[Insurer API] Plan '{plan_key}' not found. "
+            f"Available: {list(_PLAN_DB.keys())}"
+        )
+    plan = _PLAN_DB[plan_key]
     covered = plan.get("covered_cpt_codes", [])
     pre_auth = plan.get("pre_auth_required_cpts", [])
 
