@@ -81,3 +81,10 @@ def test_parse_llm_json_invalid_raises():
     import json
     with pytest.raises(json.JSONDecodeError):
         parse_llm_json("not valid json")
+
+
+def test_image_to_base64_jpeg_extension(tmp_path: Path):
+    img = tmp_path / "scan.jpg"
+    img.write_bytes(b"\xff\xd8\xff")
+    _, media_type = image_to_base64(img)
+    assert media_type == "image/jpeg"
