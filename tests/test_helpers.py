@@ -65,3 +65,8 @@ def test_to_number_decimals_and_negative_strings():
 def test_to_number_non_numeric_string_returns_zero():
     assert to_number("N/A") == 0.0
     assert to_number(False) == 0.0
+
+
+def test_format_inr_zero_and_crores():
+    assert format_inr(0) == "Rs. 0"
+    assert format_inr(10000000) == "Rs. 1,00,00,000"
