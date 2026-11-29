@@ -70,3 +70,8 @@ def test_to_number_non_numeric_string_returns_zero():
 def test_format_inr_zero_and_crores():
     assert format_inr(0) == "Rs. 0"
     assert format_inr(10000000) == "Rs. 1,00,00,000"
+
+
+def test_parse_llm_json_plain_code_fence():
+    fenced = '```\n{"status": "ok"}\n```'
+    assert parse_llm_json(fenced) == {"status": "ok"}
