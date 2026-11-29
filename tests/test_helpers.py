@@ -55,3 +55,8 @@ def test_image_to_base64(tmp_path: Path):
     encoded, media_type = image_to_base64(img)
     assert media_type == "image/png"
     assert isinstance(encoded, str) and len(encoded) > 0
+
+
+def test_to_number_decimals_and_negative_strings():
+    assert to_number("Rs. -1,250.50") == -1250.5
+    assert to_number("0") == 0.0
