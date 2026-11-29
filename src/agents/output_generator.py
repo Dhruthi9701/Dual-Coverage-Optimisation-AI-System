@@ -58,7 +58,8 @@ class LetterPDF(FPDF):
                   f"DuCO-Agent {date.today().strftime('%d %b %Y')}",
                   align="C")
 
-    def section_title(self, title):
+    def section_title(self, title: str) -> None:
+        """Render a shaded section header bar."""
         self.set_font("Helvetica", "B", 10)
         self.set_fill_color(220, 228, 248)
         self.set_text_color(25, 55, 115)
