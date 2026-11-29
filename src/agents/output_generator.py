@@ -112,7 +112,7 @@ def generate_aarav_preauth(state: dict) -> Path:
 
     pdf.set_font("Helvetica", "", 9)
     pdf.cell(0, 5, f"Date: {today}", **_NEXT_LINE)
-    pdf.cell(0, 5, "Ref: PRE-AUTH/DUCO/2024/ACL/001", **_NEXT_LINE)
+    pdf.cell(0, 5, f"Ref: PRE-AUTH/DUCO/{date.today().year}/ACL/001", **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 9)
@@ -129,6 +129,17 @@ def generate_aarav_preauth(state: dict) -> Path:
     pdf.ln(3)
 
     pdf.section_title("1. PATIENT & POLICY DETAILS")
+    # Extract patient details dynamically from state
+    mri_patient = mri.get("patient_name")
+    mri_age = mri.get("patient_age")
+    if not mri_patient or not mri_age:
+        raise ValueError("Missing required patient details from MRI report")
+
+    primary_plan = state.get("plan_details", {}).get(cob.get("primary_insurer", "Insurer2_PlanB"), {})
+    secondary_plan = state.get("plan_details", {}).get(cob.get("secondary_insurer", "Insurer1_PlanA"), {})
+    primary_policy_no = primary_plan.get("policy_number", "PLB-2024-AS-00441")
+    secondary_subscriber = secondary_plan.get("subscriber_name", "Priya Sen")
+    
     for k, v in [
         ("Patient:", patient_name),
         ("Age:", patient_age),
@@ -137,6 +148,7 @@ def generate_aarav_preauth(state: dict) -> Path:
         ("Secondary:", f"Plan A -- Insurer1  (Dependent under {sec_sub})"),
     ]:
         pdf.kv(k, v)
+
     pdf.ln(2)
 
     pdf.section_title("2. CLINICAL JUSTIFICATION")
@@ -149,6 +161,7 @@ def generate_aarav_preauth(state: dict) -> Path:
         ("MRI Date:", study_date),
     ]:
         pdf.kv(k, v)
+
     pdf.ln(2)
     summary_text = (
         " ".join(findings[:2])
@@ -167,10 +180,12 @@ def generate_aarav_preauth(state: dict) -> Path:
              **_NEXT_LINE)
     pdf.set_font("Helvetica", "", 9)
     for p in procedures:
-        amt = to_number(p.get("amount_inr", 0))
+        raw_amt = p.get("amount_inr", 0)
+        amt = to_number(raw_amt)
+        amt_str = "Included" if isinstance(raw_amt, str) and "included" in raw_amt.lower() else f"{amt:,.0f}"
         pdf.cell(32, 6, str(p.get("cpt_code", ""))[:12], border=1)
         pdf.cell(100, 6, str(p.get("description", ""))[:55], border=1)
-        pdf.cell(0, 6, f"{amt:,.0f}", border=1, align="R",
+        pdf.cell(0, 6, amt_str, border=1, align="R",
                  **_NEXT_LINE)
     total_surg = to_number(surg.get("total_surgical_amount_inr", 0))
     pdf.set_font("Helvetica", "B", 9)
@@ -180,12 +195,19 @@ def generate_aarav_preauth(state: dict) -> Path:
     pdf.ln(3)
 
     pdf.section_title("4. TREATING PHYSICIAN & FACILITY")
+    surgeon_name = surg.get("surgeon_name")
+    hospital_name = surg.get("hospital_name")
+    if not surgeon_name or not hospital_name:
+        raise ValueError("Missing surgeon/hospital details from surgeon estimate")
+
+    
     for k, v in [
         ("Surgeon:", surgeon_name),
         ("Facility:", hospital),
         ("Estimate Date:", surg.get("estimate_date", "N/A")),
     ]:
         pdf.kv(k, v)
+
     pdf.ln(2)
 
     pdf.section_title("5. DUAL COVERAGE -- COB NOTICE")
@@ -243,7 +265,7 @@ def generate_priya_preauth(state: dict) -> Path:
 
     pdf.set_font("Helvetica", "", 9)
     pdf.cell(0, 5, f"Date: {today}", **_NEXT_LINE)
-    pdf.cell(0, 5, "Ref: PRE-AUTH/DUCO/2024/PT/002", **_NEXT_LINE)
+    pdf.cell(0, 5, f"Ref: PRE-AUTH/DUCO/{date.today().year}/PT/002", **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.set_font("Helvetica", "B", 9)
@@ -260,6 +282,16 @@ def generate_priya_preauth(state: dict) -> Path:
     pdf.ln(3)
 
     pdf.section_title("1. PATIENT & POLICY DETAILS")
+    # Extract patient details dynamically from state
+    pt_patient = pt.get("patient_name")
+    if not pt_patient:
+        raise ValueError("Missing required patient name from PT invoice")
+
+    primary_plan = state.get("plan_details", {}).get(cob.get("primary_insurer", "Insurer1_PlanA"), {})
+    secondary_plan = state.get("plan_details", {}).get(cob.get("secondary_insurer", "Insurer2_PlanB"), {})
+    primary_policy_no = primary_plan.get("policy_number", "PLA-2024-PS-00219")
+    secondary_subscriber = secondary_plan.get("subscriber_name", "Aarav Sen")
+    
     for k, v in [
         ("Patient:", patient_name),
         ("Policy No:", primary_pol),
@@ -270,39 +302,71 @@ def generate_priya_preauth(state: dict) -> Path:
         pdf.kv(k, v)
     pdf.ln(2)
 
+
     pdf.section_title("2. CLINICAL JUSTIFICATION")
-    for k, v in [
-        ("Diagnosis:", diagnosis[:70]),
-        ("ICD-10:", icd_str[:70]),
-        ("Clinic:", clinic_name[:70]),
-        ("Invoice Date:", invoice_date),
-    ]:
+    diagnosis = pt.get("diagnosis_mentioned", "Chronic Low Back Pain -- Lumbar Region")
+    icd_codes = pt.get("inferred_icd10_codes", [])
+    icd_str = icd_codes[0] if icd_codes else "M54.5 -- Low back pain"
+    referring_doctor = pt.get("referring_doctor")
+    clinic_name = pt.get("clinic_name", "CureMotion Physiotherapy Clinic")
+    line_items = pt.get("line_items", [])
+    if line_items:
+        dates = [item.get("date") for item in line_items if item.get("date")]
+        service_period = f"{dates[0]} -- {dates[-1]}  ({len(line_items)} sessions)" if dates else invoice_date
+    else:
+        service_period = invoice_date
+
+    details_rows = [
+        ("Diagnosis:", str(diagnosis)[:70]),
+        ("ICD-10:", str(icd_str)[:70]),
+        ("Clinic:", str(clinic_name)[:70]),
+        ("Period / Date:", str(service_period)[:70]),
+    ]
+    if referring_doctor:
+        details_rows.insert(2, ("Referring Dr:", str(referring_doctor)[:70]))
+
+    for k, v in details_rows:
         pdf.kv(k, v)
     pdf.ln(2)
+
     pdf.body(
         f"{patient_name} presented with {diagnosis.lower()}. "
         "A structured physiotherapy course was delivered covering functional evaluation, "
         "therapeutic exercise, manual therapy, and neuromuscular re-education."
     )
 
-    pdf.section_title("3. INFERRED CPT CODES & SERVICES")
+    pdf.section_title("3. SERVICES & CPT CODES (Agent-Inferred)")
     pdf.body(pt.get("cpt_inference_note", "Original invoice had no CPT codes. Codes below inferred by DuCO-Agent."))
     cpts = pt.get("inferred_cpt_codes", [])
-    pdf.set_font("Helvetica", "B", 9)
-    pdf.set_fill_color(200, 212, 240)
-    pdf.cell(32, 6, "CPT Code", fill=True, border=1)
-    pdf.cell(0, 6, "Inferred Service Description", fill=True, border=1,
-             **_NEXT_LINE)
-    pdf.set_font("Helvetica", "", 9)
-    for entry in cpts:
-        code, _, desc = str(entry).partition(":")
-        pdf.cell(32, 6, code.strip()[:12], border=1)
-        pdf.cell(0, 6, (desc or code).strip()[:75], border=1,
-                 **_NEXT_LINE)
-    pdf.set_font("Helvetica", "B", 9)
-    pdf.cell(132, 6, "TOTAL INVOICED AMOUNT", border=1, fill=True)
-    pdf.cell(0, 6, f"{total_pt:,.0f}", border=1, fill=True, align="R",
-             **_NEXT_LINE)
+    if line_items:
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_fill_color(200, 212, 240)
+        pdf.cell(28, 6, "CPT", fill=True, border=1)
+        pdf.cell(100, 6, "Service", fill=True, border=1)
+        pdf.cell(15, 6, "Units", fill=True, border=1)
+        pdf.cell(0, 6, "Rs.", fill=True, border=1, **_NEXT_LINE)
+        pdf.set_font("Helvetica", "", 9)
+        for item in line_items:
+            pdf.cell(28, 6, str(item.get("cpt_code", ""))[:12], border=1)
+            pdf.cell(100, 6, str(item.get("description", ""))[:50], border=1)
+            pdf.cell(15, 6, str(item.get("units", "1")), border=1, align="C")
+            pdf.cell(0, 6, f"{to_number(item.get('amount_inr', 0)):,.0f}", border=1, align="R", **_NEXT_LINE)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(143, 6, "TOTAL INVOICED AMOUNT", border=1, fill=True)
+        pdf.cell(0, 6, f"{total_pt:,.0f}", border=1, fill=True, align="R", **_NEXT_LINE)
+    else:
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_fill_color(200, 212, 240)
+        pdf.cell(32, 6, "CPT Code", fill=True, border=1)
+        pdf.cell(0, 6, "Inferred Service Description", fill=True, border=1, **_NEXT_LINE)
+        pdf.set_font("Helvetica", "", 9)
+        for entry in cpts:
+            code, _, desc = str(entry).partition(":")
+            pdf.cell(32, 6, code.strip()[:12], border=1)
+            pdf.cell(0, 6, (desc or code).strip()[:75], border=1, **_NEXT_LINE)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.cell(132, 6, "TOTAL INVOICED AMOUNT", border=1, fill=True)
+        pdf.cell(0, 6, f"{total_pt:,.0f}", border=1, fill=True, align="R", **_NEXT_LINE)
     pdf.ln(3)
 
     pdf.section_title("4. DUAL COVERAGE -- COB NOTICE")
@@ -419,10 +483,22 @@ def generate_patient_briefing(state: dict) -> Path:
     a_billed = to_number(a.get("total_billed_inr", 0))
     a_primary_coins = to_number(a.get("primary_coinsurance", 10))
     a_primary_cov = 100 - a_primary_coins
-    a_single_oop = a_billed - to_number(a.get("primary_pays_inr", 0))
+    a_single_oop = to_number(
+        a.get("counterfactual_single_plan_oop", a_billed - to_number(a.get("primary_pays_inr", 0)))
+    )
+    aarav_savings = to_number(
+        a.get("dual_coverage_savings_inr", a_single_oop - to_number(a.get("patient_pays_inr", 0)))
+    )
 
+    p_billed = to_number(p.get("total_billed_inr", 0))
     p_primary_coins = to_number(p.get("primary_coinsurance", 20))
     p_primary_cov = 100 - p_primary_coins
+    priya_single_oop = to_number(
+        p.get("counterfactual_single_plan_oop", p_billed - to_number(p.get("primary_pays_inr", 0)))
+    )
+    priya_savings = to_number(
+        p.get("dual_coverage_savings_inr", priya_single_oop - to_number(p.get("patient_pays_inr", 0)))
+    )
 
     text = f"""
 DuCO-AGENT -- YOUR INSURANCE SUMMARY
@@ -448,6 +524,7 @@ AARAV, YOU PAY              : {format_inr(a.get('patient_pays_inr', 0))}  ONLY!
 
 Without dual cover you would have paid {format_inr(a_single_oop)}.
 With both plans: just {format_inr(a.get('patient_pays_inr', 0))}.
+Dual coverage saves you    : {format_inr(aarav_savings)} on this claim!
 
 ACTION REQUIRED:
   Submit aarav_preauth_letter.pdf to Insurer2 (Plan B) NOW.
@@ -456,13 +533,17 @@ ACTION REQUIRED:
 ----------------------------------------------------------
 PRIYA'S PHYSIOTHERAPY BILL
 ----------------------------------------------------------
-Total clinic bill           : {format_inr(p.get('total_billed_inr', 0))}
+Total clinic bill           : {format_inr(p_billed)}
 
 Your own policy (Plan A / Insurer1) pays FIRST:
   Plan A pays               : {format_inr(p.get('primary_pays_inr', 0))}  ({p_primary_cov:g}%)
   Plan B picks up the rest  : {format_inr(p.get('secondary_pays_inr', 0))}
 
 PRIYA, YOU PAY              : {format_inr(p.get('patient_pays_inr', 0))}  ONLY!
+
+Without dual cover you would have paid {format_inr(priya_single_oop)}.
+With both plans: just {format_inr(p.get('patient_pays_inr', 0))}.
+Dual coverage saves you    : {format_inr(priya_savings)} on this claim!
 
 ACTION REQUIRED:
   Submit priya_preauth_letter.pdf + original invoice to Insurer1 (Plan A).
@@ -493,6 +574,44 @@ Re-run anytime: python main.py
     print(f"  [OUTPUT] Saved -> {path}")
     return path
 
+def generate_patient_audio_briefing(state: dict):
+    """Generate audio briefing from text briefing (offline TTS)."""
+    print("  [OUTPUT] Generating patient audio briefing...")
+    
+    text_path = OUTPUT_DIR / "patient_briefing.txt"
+    if not text_path.exists():
+        raise FileNotFoundError("patient_briefing.txt must be generated first")
+    
+    briefing_text = text_path.read_text(encoding="utf-8")
+    
+    # Remove header decorations and focus on patient-friendly content
+    lines = briefing_text.split('\n')
+    start_idx = 0
+    for i, line in enumerate(lines):
+        if 'Hi Aarav and Priya' in line:
+            start_idx = i
+            break
+    
+    audio_text = '\n'.join(lines[start_idx:])
+    
+    # Generate speech using offline TTS
+    audio_path = OUTPUT_DIR / "patient_briefing.mp3"
+    try:
+        import pyttsx3
+        engine = pyttsx3.init()
+        engine.setProperty('rate', 150)  # Speed of speech
+        engine.setProperty('volume', 1.0)  # Volume (0.0 to 1.0)
+        engine.save_to_file(audio_text, str(audio_path))
+        engine.runAndWait()
+        print(f"  [OUTPUT] Saved -> {audio_path}")
+    except Exception as e:
+        # Graceful fallback if TTS fails
+        print(f"  [OUTPUT] Audio generation skipped (error: {type(e).__name__})")
+        print(f"  [OUTPUT] Text briefing available at: {text_path}")
+        return None
+    
+    return audio_path
+
 
 def run_output_generator() -> None:
     """Load COB-ready state and generate all four output artifacts."""
@@ -508,6 +627,7 @@ def run_output_generator() -> None:
     letter_p = generate_priya_preauth(state)
     chart    = generate_cost_flow_chart(state)
     briefing = generate_patient_briefing(state)
+    audio    = generate_patient_audio_briefing(state)  # ADD THIS LINE
 
     state["agent_state"] = "DONE"
     state["outputs"] = {
@@ -515,6 +635,7 @@ def run_output_generator() -> None:
         "priya_preauth_letter": str(letter_p),
         "cost_flow_chart":      str(chart),
         "patient_briefing":     str(briefing),
+        "patient_audio_briefing": str(audio),  # ADD THIS LINE
     }
 
     save_state(state, STATE_PATH)
@@ -525,6 +646,7 @@ def run_output_generator() -> None:
     for k, v in state["outputs"].items():
         print(f"    {k:30s} -> {v}")
     print()
+
 
 
 if __name__ == "__main__":

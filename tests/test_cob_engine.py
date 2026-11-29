@@ -22,14 +22,14 @@ def test_calculate_cob_payment_standard_aarav_and_priya():
     assert aarav["primary_pays_inr"] == 405000
     assert aarav["secondary_pays_inr"] == 36000
     assert aarav["patient_pays_inr"] == 9000
-    assert "Primary(90%)" in aarav["math_audit"]["formula"]
+    assert "Primary pays 90%" in aarav["math_audit"]["formula"]
     assert audit_cob_math(aarav)["audit_passed"] is True
 
     priya = calculate_cob_payment(30000, plan_a, plan_b, "Priya")
     assert priya["primary_pays_inr"] == 24000
     assert priya["secondary_pays_inr"] == 5400
     assert priya["patient_pays_inr"] == 600
-    assert "Primary(80%)" in priya["math_audit"]["formula"]
+    assert "Primary pays 80%" in priya["math_audit"]["formula"]
     assert audit_cob_math(priya)["audit_passed"] is True
 
 

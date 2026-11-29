@@ -121,10 +121,10 @@ def print_final_summary() -> None:
     print(f"|                    Insurer2 pays: Rs.{p.get('secondary_pays_inr', 0):>10,.0f}       |")
     print(f"|                    Priya pays  : Rs.{p.get('patient_pays_inr', 0):>10,.0f}       |")
     print(f"|------------------------------------------------------|")
-    print(f"|  Family SAVES   : Rs.{fam.get('total_savings_inr', 0):>10,.0f} ({fam.get('savings_percent', 0.0)}%)       |")
+    print(f"|  Family SAVES   : Rs.{fam.get('total_savings_inr', 0):>10,.0f} ({fam.get('savings_percent', 0.0):.1f}%)       |")
     print(f"|------------------------------------------------------|")
     print(f"|  Outputs in outputs/ folder:                         |")
-    for key in ["aarav_preauth_letter","priya_preauth_letter","cost_flow_chart","patient_briefing"]:
+    for key in ["aarav_preauth_letter", "priya_preauth_letter", "cost_flow_chart", "patient_briefing", "patient_audio_briefing"]:
         val = outs.get(key, "")
         short = Path(val).name if val else "N/A"
         print(f"|    {short:<50}|")

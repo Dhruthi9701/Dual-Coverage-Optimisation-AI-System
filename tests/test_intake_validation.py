@@ -9,6 +9,7 @@ def test_validate_extracted_state_complete():
         },
         "pt_invoice": {
             "inferred_cpt_codes": ["97110: Therapeutic exercise"],
+            "line_items": [{"inferred_cpt_code": "97110", "amount_inr": 30000}],
             "total_amount_inr": 30000,
         },
         "surgeon_estimate": {
@@ -30,12 +31,12 @@ def test_validate_extracted_state_flags_missing_fields():
 def test_validate_extracted_state_partial_issues():
     partial = {
         "mri_report": {"primary_diagnosis": "ACL tear"},
-        "pt_invoice": {"total_amount_inr": 30000},
+        "pt_invoice": {"total_amount_inr": 30000, "line_items": [{"inferred_cpt_code": "97110"}]},
         "surgeon_estimate": {"procedures": [{"cpt_code": "29888"}], "total_surgical_amount_inr": 350000},
         "user_query": {"insurers_mentioned": ["Insurer1"]},
     }
     issues = validate_extracted_state(partial)
-    assert len(issues) == 2
+    assert len(issues) == 1
 
 
 def test_ask_gemini_rejects_unsupported_block_type():

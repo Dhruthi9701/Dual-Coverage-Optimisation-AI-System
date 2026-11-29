@@ -5,22 +5,57 @@ Reads data/state.json (output of intake agent), determines primary vs secondary
 insurer for each patient, calculates exact INR payments, and saves updated state.
 """
 
+import sys
 from pathlib import Path
 
-from src.tools.insurer_api import call_tool
+# Make src/ importable when running this file directly
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+
+from src.tools.insurer_api import call_tool   # unified tool dispatcher
 from src.utils.helpers import load_state, save_state, to_number
 
 STATE_PATH = Path("data/state.json")
 
 
 # ─────────────────────────────────────────────────────────────
+# TOOL WRAPPER
+# Calls the real insurer API tool from src/tools/insurer_api.py
+# ─────────────────────────────────────────────────────────────
+
+def fetch_plan_details(plan_key: str, cpt_codes: list) -> dict:
+    """
+    Tool call: get_plan_details
+    Fetches plan configuration from the mock insurer API.
+    Returns deductible, coinsurance, OOP max, covered CPTs.
+    """
+    result = call_tool("get_plan_details", plan_key=plan_key)
+    coverage = call_tool("verify_coverage", plan_key=plan_key, cpt_codes=cpt_codes)
+    result["coverage_check"] = coverage
+    result["pre_auth_needed_for"] = coverage.get("requires_pre_auth", [])
+    return result
+
+
+# ─────────────────────────────────────────────────────────────
 # COB RULE ENGINE
 # ─────────────────────────────────────────────────────────────
 
-def determine_primary_insurer(patient: str, claim_type: str) -> tuple[str, str, str]:
+def determine_primary_insurer(
+    patient: str,
+    claim_type: str,
+    plan_a: dict | None = None,
+    plan_b: dict | None = None,
+) -> tuple[str, str, str]:
+
     """
-    Coordination of Benefits Rule:
-    The Birthday Rule / Subscriber Rule — standard Indian dual-coverage COB:
+    Coordination of Benefits Rule — Subscriber Rule (standard for dual
+    corporate-policy COB in India): whichever plan you are the *named
+    policyholder* on is PRIMARY for your own claims; the plan you are
+    enrolled on only as a *dependent* is SECONDARY.
+    (Note: this is distinct from the US "Birthday Rule," which resolves
+    primacy for a dependent CHILD covered under both parents' plans by
+    comparing birth months — not applicable here since both Aarav and
+    Priya are each a named subscriber on one plan and a dependent on
+    the other.)
 
     For AARAV's surgery:
       - Plan A (Insurer1): Priya is Primary, Aarav is Dependent → SECONDARY for Aarav
@@ -34,23 +69,42 @@ def determine_primary_insurer(patient: str, claim_type: str) -> tuple[str, str, 
     """
     print(f"  [COB] Determining primary insurer for {patient} — {claim_type}...")
 
-    if patient == "Aarav":
-        primary   = "Insurer2_PlanB"
+    if plan_a is None:
+        plan_a = call_tool("get_plan_details", plan_key="Insurer1_PlanA")
+    if plan_b is None:
+        plan_b = call_tool("get_plan_details", plan_key="Insurer2_PlanB")
+
+    # Extract subscriber names from the passed plan dictionaries
+    plan_a_subscriber = plan_a.get("subscriber_name", "")
+    plan_b_subscriber = plan_b.get("subscriber_name", "")
+
+    # Determine which plan the patient is the primary policyholder on
+    # Determine which plan the patient is the primary policyholder on (using partial match)
+    if patient in plan_b_subscriber:
+        primary = "Insurer2_PlanB"
         secondary = "Insurer1_PlanA"
         reasoning = (
-            "Aarav is the Primary Policyholder on Plan B (Insurer2), "
-            "so Plan B is PRIMARY for his own claims. "
-            "On Plan A (Insurer1), Aarav is a Dependent under Priya's policy, "
-            "so Plan A is SECONDARY."
+            f"{patient} is the Primary Policyholder on Plan B (Insurer2), "
+            f"so Plan B is PRIMARY for their own claims. "
+            f"On Plan A (Insurer1), {patient} is a Dependent under {plan_a_subscriber}'s policy, "
+            f"so Plan A is SECONDARY."
         )
-    else:  # Priya
-        primary   = "Insurer1_PlanA"
+    elif patient in plan_a_subscriber:
+        primary = "Insurer1_PlanA"
         secondary = "Insurer2_PlanB"
         reasoning = (
-            "Priya is the Primary Policyholder on Plan A (Insurer1), "
-            "so Plan A is PRIMARY for her own claims. "
-            "On Plan B (Insurer2), Priya is a Dependent under Aarav's policy, "
-            "so Plan B is SECONDARY."
+            f"{patient} is the Primary Policyholder on Plan A (Insurer1), "
+            f"so Plan A is PRIMARY for their own claims. "
+            f"On Plan B (Insurer2), {patient} is a Dependent under {plan_b_subscriber}'s policy, "
+            f"so Plan B is SECONDARY."
+        )
+    else:
+        # Fallback: if patient name doesn't match any subscriber, default to first available plan
+        primary = "Insurer1_PlanA"
+        secondary = "Insurer2_PlanB"
+        reasoning = (
+            f"Unable to determine subscriber relationship for {patient}. "
+            f"Defaulting to Plan A as PRIMARY."
         )
 
     print(f"  [COB] PRIMARY  → {primary}")
@@ -65,26 +119,31 @@ def calculate_cob_payment(
     patient: str,
 ) -> dict:
     """
-    Standard COB calculation (non-duplication method):
+    Standard COB calculation (non-duplication method, IRDAI-aligned):
 
-    Step 1: Primary pays after applying remaining deductible + coinsurance (and primary OOP max)
-    Step 2: Secondary pays the remaining balance (subject to its own coinsurance & OOP max)
-    Step 3: Patient pays whatever is left
+    Step 0: Apply primary deductible (remaining, if any)
+    Step 1: Primary pays after deductible + coinsurance
+    Step 2: Secondary pays the remaining balance, but NOT more than it would
+            have paid had it been primary (non-duplication clause)
+    Step 3: Patient pays whatever is left (capped by secondary OOP max)
+
+    The function also calculates the counterfactual single-plan OOP so the
+    patient briefing can report actual savings accurately.
     """
     total_billed_inr = to_number(total_billed_inr)
 
-    # ── Primary insurer calculation ──
-    primary_deductible_rem = max(
+    # ── Step 0: Apply primary deductible (partial deductible support) ──
+    primary_deductible_remaining = max(
         0.0,
-        to_number(primary_plan.get("deductible_remaining_inr", 0)),
+        to_number(primary_plan.get("annual_deductible_inr", 0))
+        - to_number(primary_plan.get("deductible_met_inr", 0)),
     )
-    deductible_applied = min(total_billed_inr, primary_deductible_rem)
-    after_deductible = total_billed_inr - deductible_applied
+    amount_after_primary_deductible = max(0.0, total_billed_inr - primary_deductible_remaining)
 
-    primary_coinsurance_pct = primary_plan["coinsurance_percent"]
-    primary_coinsurance_rate = primary_coinsurance_pct / 100
-    primary_pays = round(after_deductible * (1 - primary_coinsurance_rate))
-    primary_patient_responsibility = total_billed_inr - primary_pays
+    # ── Step 1: Primary insurer calculation ──
+    primary_coinsurance_rate = primary_plan["coinsurance_percent"] / 100
+    primary_pays = round(amount_after_primary_deductible * (1 - primary_coinsurance_rate))
+    primary_patient_responsibility = round(total_billed_inr - primary_pays)
 
     remaining_oop_primary = max(
         0.0,
@@ -95,18 +154,27 @@ def calculate_cob_payment(
         primary_patient_responsibility = remaining_oop_primary
         primary_pays += primary_capped
 
-    # ── Secondary insurer calculation ──
-    secondary_coinsurance_pct = secondary_plan["coinsurance_percent"]
-    secondary_coinsurance_rate = secondary_coinsurance_pct / 100
-    secondary_pays = round(primary_patient_responsibility * (1 - secondary_coinsurance_rate))
-    final_patient_pays = primary_patient_responsibility - secondary_pays
+    # ── Step 2: Secondary insurer calculation (non-duplication clause) ──
+    secondary_deductible_remaining = max(
+        0.0,
+        to_number(secondary_plan.get("annual_deductible_inr", 0))
+        - to_number(secondary_plan.get("deductible_met_inr", 0)),
+    )
+    amount_after_secondary_deductible = max(0.0, total_billed_inr - secondary_deductible_remaining)
+    secondary_coinsurance_rate = secondary_plan["coinsurance_percent"] / 100
+    secondary_max_as_primary = round(
+        amount_after_secondary_deductible * (1 - secondary_coinsurance_rate)
+    )
 
-    # ── Out-of-pocket max check (applied to final patient amount) ──
+    secondary_pays_raw = round(primary_patient_responsibility * (1 - secondary_coinsurance_rate))
+    secondary_pays = min(secondary_pays_raw, secondary_max_as_primary)
+    final_patient_pays = max(0, total_billed_inr - primary_pays - secondary_pays)
+
+    # ── Out-of-pocket max check ──
     remaining_oop_secondary = max(
         0.0,
         secondary_plan["out_of_pocket_max_inr"] - secondary_plan["out_of_pocket_met_inr"],
     )
-
     oop_note = ""
     if final_patient_pays > remaining_oop_secondary:
         capped = final_patient_pays - remaining_oop_secondary
@@ -114,37 +182,56 @@ def calculate_cob_payment(
         secondary_pays += capped
         oop_note = f"Out-of-pocket max applied: ₹{capped:,.0f} shifted to secondary."
 
-    primary_cov_pct = 100 - primary_coinsurance_pct
-    secondary_cov_pct = 100 - secondary_coinsurance_pct
-    deductible_note = (
-        "Both annual deductibles already met (mid-year scenario)."
-        if primary_deductible_rem == 0
-        else f"Primary deductible applied: Rs. {deductible_applied:,.0f}."
+    # ── Counterfactual: what patient would pay with primary only (no dual coverage) ──
+    single_plan_patient_pays = round(
+        min(
+            remaining_oop_primary,
+            max(0.0, amount_after_primary_deductible) * primary_coinsurance_rate
+            + min(total_billed_inr, primary_deductible_remaining),
+        )
     )
+    dual_coverage_savings = round(single_plan_patient_pays - final_patient_pays)
 
     print(f"  [COB] Total billed       : ₹{total_billed_inr:>10,.0f}")
     print(f"  [COB] Primary pays       : ₹{primary_pays:>10,.0f}")
+
     print(f"  [COB] Secondary pays     : ₹{secondary_pays:>10,.0f}")
     print(f"  [COB] Patient pays       : ₹{final_patient_pays:>10,.0f}")
+    print(f"  [COB] Without dual cover : ₹{single_plan_patient_pays:>10,.0f}  (counterfactual)")
+    print(f"  [COB] Dual-cover savings : ₹{dual_coverage_savings:>10,.0f}")
+
+    primary_pct   = primary_plan["coinsurance_percent"]
+    secondary_pct = secondary_plan["coinsurance_percent"]
+    formula = (
+        f"Primary deductible remaining: ₹{primary_deductible_remaining:,.0f}. "
+        f"Primary pays {100 - primary_pct:.0f}% of post-deductible amount. "
+        f"Secondary (non-duplication): pays min(its share of primary's patient responsibility, "
+        f"what it would pay as primary). "
+        f"Patient pays remainder."
+    )
 
     return {
-        "total_billed_inr":      total_billed_inr,
-        "primary_pays_inr":      primary_pays,
-        "secondary_pays_inr":    secondary_pays,
-        "patient_pays_inr":      final_patient_pays,
-        "primary_coinsurance":   f"{primary_coinsurance_pct:g}%",
-        "secondary_coinsurance": f"{secondary_coinsurance_pct:g}%",
-        "deductibles_note":      deductible_note,
-        "oop_note":              oop_note,
+        "total_billed_inr":               total_billed_inr,
+        "primary_pays_inr":               primary_pays,
+        "secondary_pays_inr":             secondary_pays,
+        "patient_pays_inr":               final_patient_pays,
+        "primary_coinsurance":            f"{primary_plan['coinsurance_percent']}%",
+        "secondary_coinsurance":          f"{secondary_plan['coinsurance_percent']}%",
+        "primary_deductible_applied_inr": primary_deductible_remaining,
+        "non_duplication_cap_applied":    secondary_pays < secondary_pays_raw,
+        "counterfactual_single_plan_oop": single_plan_patient_pays,
+        "dual_coverage_savings_inr":      dual_coverage_savings,
+        "deductibles_note": (
+            "Both annual deductibles already met (mid-year scenario)."
+            if primary_deductible_remaining == 0
+            else f"Primary deductible partially met; ₹{primary_deductible_remaining:,.0f} applied first."
+        ),
+        "oop_note":  oop_note,
         "math_audit": {
             "check_sum_correct": abs(
                 primary_pays + secondary_pays + final_patient_pays - total_billed_inr
             ) < 1,
-            "formula": (
-                f"Primary({primary_cov_pct:g}%) + "
-                f"Secondary({secondary_cov_pct:g}% of remaining {primary_coinsurance_pct:g}%) + "
-                f"Patient({secondary_coinsurance_pct:g}% of {primary_coinsurance_pct:g}%)"
-            ),
+            "formula": formula,
         },
     }
 
@@ -197,67 +284,75 @@ def run_cob_engine(force: bool = False) -> dict:
 
     state["agent_state"] = "COB_REASONING"
 
-    # ── Pull CPT and ICD-10 codes from intake ──
+    # ── Tool call audit log (every API call is recorded for auditability) ──
+    import datetime as _dt
+    tool_call_log = []
+
+    _orig_call_tool = __import__("src.tools.insurer_api", fromlist=["call_tool"]).call_tool
+
+    def _logged_call_tool(tool_name: str, **kwargs) -> dict:
+        entry = {
+            "timestamp": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+            "tool": tool_name,
+            "inputs": {k: (v if not isinstance(v, list) or len(v) <= 10 else v[:10]) for k, v in kwargs.items()},
+        }
+        result = _orig_call_tool(tool_name, **kwargs)
+        entry["result_summary"] = {
+            k: v for k, v in result.items()
+            if k in ("decision", "status", "auth_number", "insurer", "plan_code",
+                     "coinsurance_percent", "deductible_met_inr", "covered", "not_covered",
+                     "requires_pre_auth", "denial_reason")
+        }
+        tool_call_log.append(entry)
+        return result
+
+    import src.tools.insurer_api as _api_mod
+    _api_mod.call_tool = _logged_call_tool
+
+    from src.tools.insurer_api import call_tool   # noqa: F811
+
+    import re as _re
+
+    def _normalise_cpt(raw: str) -> str:
+        """Strip any 'CPT' prefix and return the code."""
+        return _re.sub(r"^CPT\s*", "", str(raw).strip())
+
     surgery_cpts = [
-        p["cpt_code"].replace("CPT ", "").strip()
+        _normalise_cpt(p["cpt_code"])
         for p in state.get("surgeon_estimate", {}).get("procedures", [])
-        if p.get("cpt_code")
+        if p.get("cpt_code") and p["cpt_code"] not in ("IMPLANTS",)
+        and _re.match(r"^(CPT\s*)?\d{5}$", str(p["cpt_code"]).strip())
     ]
-    pt_cpts = [
-        c.split(":")[0].replace("CPT ", "").strip()
-        for c in state.get("pt_invoice", {}).get("inferred_cpt_codes", [])
-        if c
-    ]
-    aarav_icds = [
-        c.split(":")[0].strip()
-        for c in state.get("mri_report", {}).get("icd10_codes", [])
-        if c
-    ]
-    priya_icds = [
-        c.split(":")[0].strip()
-        for c in state.get("pt_invoice", {}).get("inferred_icd10_codes", [])
-        if c
-    ]
+    pt_line_items = state.get("pt_invoice", {}).get("line_items", [])
+    if pt_line_items:
+        pt_cpts = list(dict.fromkeys(
+            _normalise_cpt(li["inferred_cpt_code"])
+            for li in pt_line_items
+            if li.get("inferred_cpt_code")
+        ))
+    else:
+        pt_cpts = list(dict.fromkeys(
+            _normalise_cpt(c.split(":")[0])
+            for c in state.get("pt_invoice", {}).get("inferred_cpt_codes", [])
+            if c
+        ))
 
-    # ── TOOL CALLS: fetch plan details, verify coverage, and check pre-auth via insurer_api ──
-    print("\n  [TOOL CALLS] Calling insurer_api tools...")
-    plan_a = call_tool("get_plan_details", plan_key="Insurer1_PlanA")
-    plan_b = call_tool("get_plan_details", plan_key="Insurer2_PlanB")
-
-    cov_a = call_tool("verify_coverage", plan_key="Insurer1_PlanA", cpt_codes=pt_cpts)
-    cov_b = call_tool("verify_coverage", plan_key="Insurer2_PlanB", cpt_codes=surgery_cpts)
-
-    preauth_b = call_tool(
-        "request_pre_authorization",
-        plan_key="Insurer2_PlanB",
-        cpt_codes=surgery_cpts,
-        patient_name=state.get("mri_report", {}).get("patient_name", "Aarav Sen"),
-        diagnosis_codes=aarav_icds,
-    )
-    preauth_a = call_tool(
-        "request_pre_authorization",
-        plan_key="Insurer1_PlanA",
-        cpt_codes=pt_cpts,
-        patient_name=state.get("pt_invoice", {}).get("patient_name", "Priya Sen"),
-        diagnosis_codes=priya_icds,
-    )
-
-    state["tool_calls"] = {
-        "plan_a": plan_a,
-        "plan_b": plan_b,
-        "coverage_verify_a": cov_a,
-        "coverage_verify_b": cov_b,
-        "preauth_a": preauth_a,
-        "preauth_b": preauth_b,
-    }
+    print("\n  [TOOL CALLS] Fetching plan details from insurer API tool...")
+    plan_a_for_surgery = fetch_plan_details("Insurer1_PlanA", surgery_cpts)
+    plan_b_for_surgery = fetch_plan_details("Insurer2_PlanB", surgery_cpts)
+    plan_a_for_pt       = fetch_plan_details("Insurer1_PlanA", pt_cpts)
+    plan_b_for_pt       = fetch_plan_details("Insurer2_PlanB", pt_cpts)
+    plan_a, plan_b = plan_a_for_surgery, plan_b_for_surgery
 
     # ─────────────────────────────────────────
     # CLAIM 1: Aarav's ACL Surgery
     # ─────────────────────────────────────────
     print("\n  ── CLAIM 1: Aarav's ACL Surgery ──")
     aarav_primary_key, aarav_secondary_key, aarav_cob_reason = determine_primary_insurer(
-        "Aarav", "ACL Surgery"
+        "Aarav", "ACL Surgery", plan_a, plan_b
     )
+
+
     aarav_primary_plan   = plan_b if aarav_primary_key   == "Insurer2_PlanB" else plan_a
     aarav_secondary_plan = plan_a if aarav_secondary_key == "Insurer1_PlanA" else plan_b
 
@@ -266,13 +361,27 @@ def run_cob_engine(force: bool = False) -> dict:
     aarav_math  = audit_cob_math(aarav_cob)
     print(f"  [AUDIT] Math check: {aarav_math['note']}")
 
+    # ── TOOL CALL: request_pre_authorization (both insurers — surgeon's
+    # estimate explicitly notes pre-auth is required from both) ──
+    aarav_icd10 = [c.get("icd10_code") for c in state["surgeon_estimate"].get("procedures", []) if c.get("icd10_code")]
+    aarav_preauth_primary = call_tool(
+        "request_pre_authorization", plan_key=aarav_primary_key, cpt_codes=surgery_cpts,
+        patient_name="Aarav Sen", diagnosis_codes=aarav_icd10,
+    )
+    aarav_preauth_secondary = call_tool(
+        "request_pre_authorization", plan_key=aarav_secondary_key, cpt_codes=surgery_cpts,
+        patient_name="Aarav Sen", diagnosis_codes=aarav_icd10,
+    )
+
     # ─────────────────────────────────────────
     # CLAIM 2: Priya's PT Bills
     # ─────────────────────────────────────────
     print("\n  ── CLAIM 2: Priya's PT Bills ──")
     priya_primary_key, priya_secondary_key, priya_cob_reason = determine_primary_insurer(
-        "Priya", "Physical Therapy"
+        "Priya", "Physical Therapy", plan_a, plan_b
     )
+
+
     priya_primary_plan   = plan_a if priya_primary_key   == "Insurer1_PlanA" else plan_b
     priya_secondary_plan = plan_b if priya_secondary_key == "Insurer2_PlanB" else plan_a
 
@@ -280,6 +389,17 @@ def run_cob_engine(force: bool = False) -> dict:
     priya_cob   = calculate_cob_payment(priya_total, priya_primary_plan, priya_secondary_plan, "Priya")
     priya_math  = audit_cob_math(priya_cob)
     print(f"  [AUDIT] Math check: {priya_math['note']}")
+
+    # ── TOOL CALL: request_pre_authorization (both insurers) ──
+    priya_icd10 = [c.split(":")[0].strip() for c in state["pt_invoice"].get("inferred_icd10_codes", [])]
+    priya_preauth_primary = call_tool(
+        "request_pre_authorization", plan_key=priya_primary_key, cpt_codes=pt_cpts,
+        patient_name="Priya Sen", diagnosis_codes=priya_icd10,
+    )
+    priya_preauth_secondary = call_tool(
+        "request_pre_authorization", plan_key=priya_secondary_key, cpt_codes=pt_cpts,
+        patient_name="Priya Sen", diagnosis_codes=priya_icd10,
+    )
 
     # ─────────────────────────────────────────
     # COMBINED SUMMARY
@@ -304,8 +424,11 @@ def run_cob_engine(force: bool = False) -> dict:
             "cob_reasoning":     aarav_cob_reason,
             "payment_breakdown": aarav_cob,
             "math_audit":        aarav_math,
-            "pre_auth_required": cov_b.get("requires_pre_auth", []),
-            "pre_auth_decision": preauth_b,
+            "pre_auth_required": plan_b_for_surgery.get("pre_auth_needed_for", []),
+            "preauth_decision": {
+                aarav_primary_key:   aarav_preauth_primary,
+                aarav_secondary_key: aarav_preauth_secondary,
+            },
         },
         "priya_pt": {
             "patient":           state.get("pt_invoice", {}).get("patient_name", "Priya Sen"),
@@ -315,8 +438,11 @@ def run_cob_engine(force: bool = False) -> dict:
             "cob_reasoning":     priya_cob_reason,
             "payment_breakdown": priya_cob,
             "math_audit":        priya_math,
-            "pre_auth_required": cov_a.get("requires_pre_auth", []),
-            "pre_auth_decision": preauth_a,
+            "pre_auth_required": plan_a_for_pt.get("pre_auth_needed_for", []),
+            "preauth_decision": {
+                priya_primary_key:   priya_preauth_primary,
+                priya_secondary_key: priya_preauth_secondary,
+            },
         },
         "family_summary": {
             "total_billed_inr":   total_family_bill,
@@ -326,7 +452,18 @@ def run_cob_engine(force: bool = False) -> dict:
         },
     }
 
+    # Persist the raw tool-returned plan records too (policy number, subscriber
+    # name, claim address) so the output stage can pull them dynamically
+    # instead of hardcoding values that happen to match the mock DB.
+    state["plan_details"] = {
+        "Insurer1_PlanA": plan_a,
+        "Insurer2_PlanB": plan_b,
+    }
+
     state["agent_state"] = "OUTPUT_READY"
+
+    # Persist full tool call audit trail
+    state["tool_call_log"] = tool_call_log
 
     # ── Save updated state ──
     save_state(state, STATE_PATH)
