@@ -88,3 +88,14 @@ def test_audit_cob_math_detects_discrepancy():
     audit = audit_cob_math(bad)
     assert audit["audit_passed"] is False
     assert audit["discrepancy_inr"] == 200
+
+
+def test_run_cob_engine_blocks_incomplete_state_without_force(tmp_path, monkeypatch):
+    import pytest
+    from src.engine import cob_engine
+    from src.utils.helpers import save_state
+    state_file = tmp_path / "state.json"
+    save_state({"agent_state": "INTAKE_FAILED"}, state_file)
+    monkeypatch.setattr(cob_engine, "STATE_PATH", state_file)
+    with pytest.raises(RuntimeError):
+        cob_engine.run_cob_engine(force=False)
