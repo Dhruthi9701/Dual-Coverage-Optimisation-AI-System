@@ -68,7 +68,8 @@ class LetterPDF(FPDF):
         self.set_text_color(0, 0, 0)
         self.ln(2)
 
-    def kv(self, key, value):
+    def kv(self, key: str, value: object) -> None:
+        """Render a bold key followed by its value on a single line."""
         self.set_font("Helvetica", "B", 9)
         self.cell(55, 6, key)
         self.set_font("Helvetica", "", 9)
