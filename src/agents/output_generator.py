@@ -216,7 +216,8 @@ def generate_aarav_preauth(state: dict) -> Path:
     return path
 
 
-def generate_priya_preauth(state):
+def generate_priya_preauth(state: dict) -> Path:
+    """Generate Priya's physical therapy claim PDF from state."""
     print("  [OUTPUT] Generating Priya pre-auth letter...")
     path = OUTPUT_DIR / "priya_preauth_letter.pdf"
     pt   = state.get("pt_invoice", {})
