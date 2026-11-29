@@ -60,3 +60,8 @@ def test_image_to_base64(tmp_path: Path):
 def test_to_number_decimals_and_negative_strings():
     assert to_number("Rs. -1,250.50") == -1250.5
     assert to_number("0") == 0.0
+
+
+def test_to_number_non_numeric_string_returns_zero():
+    assert to_number("N/A") == 0.0
+    assert to_number(False) == 0.0
