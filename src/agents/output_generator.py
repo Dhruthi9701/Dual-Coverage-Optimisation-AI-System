@@ -76,7 +76,8 @@ class LetterPDF(FPDF):
         self.cell(0, 6, str(value)[:80],
                   **_NEXT_LINE)
 
-    def body(self, text):
+    def body(self, text: str) -> None:
+        """Render wrapped paragraph text."""
         self.set_font("Helvetica", "", 9)
         self.multi_cell(0, 5, text)
         self.ln(2)
