@@ -50,7 +50,8 @@ def check_env() -> None:
     print(f"  [ENV] GEMINI_API_KEY detected ({key[:8]}...)")
 
 
-def check_inputs():
+def check_inputs() -> None:
+    """Ensure all required mock input files exist on disk."""
     required = [
         Path("data/mock_inputs/user_query.txt"),
         Path("data/mock_inputs/aarav_mri_report.pdf"),
