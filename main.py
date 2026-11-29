@@ -77,7 +77,8 @@ def run_step_intake() -> dict:
     return run_intake_agent()
 
 
-def run_step_cob(force: bool = False):
+def run_step_cob(force: bool = False) -> dict:
+    """Execute Step 2: Coordination of Benefits reasoning engine."""
     print("\n" + "-"*54)
     print("  STEP 2 of 3 -- COB ENGINE")
     print("-"*54)
