@@ -36,7 +36,8 @@ class LetterPDF(FPDF):
         self.set_margins(20, 48, 20)   # top=48 gives clear gap below the 26px header bar
         self.set_auto_page_break(auto=True, margin=18)
 
-    def header(self):
+    def header(self) -> None:
+        """Render the branded top banner on each PDF page."""
         self.set_fill_color(25, 55, 115)
         self.rect(0, 0, 210, 26, "F")  # taller bar so text sits comfortably inside it
         self.set_font("Helvetica", "B", 13)
