@@ -30,7 +30,7 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class LetterPDF(FPDF):
-    def __init__(self, insurer_name):
+    def __init__(self, insurer_name: str) -> None:
         super().__init__()
         self.insurer_name = insurer_name
         self.set_margins(20, 48, 20)   # top=48 gives clear gap below the 26px header bar
