@@ -63,7 +63,7 @@ def save_state(state: dict, state_path: Path) -> None:
         json.dump(state, f, indent=2, ensure_ascii=False)
 
 
-def format_inr(amount) -> str:
+def format_inr(amount: object) -> str:
     """Format a number as Indian Rupee string: 450000 -> 'Rs. 4,50,000'"""
     try:
         n = int(round(to_number(amount)))
