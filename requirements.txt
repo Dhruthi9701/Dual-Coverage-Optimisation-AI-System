@@ -1,9 +1,7 @@
-openai
 pillow
 pymupdf
-pytesseract
 python-dotenv
-requests
 fpdf2
 matplotlib
 google-genai
+pytest
