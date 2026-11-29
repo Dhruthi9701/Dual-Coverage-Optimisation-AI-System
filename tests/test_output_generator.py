@@ -76,3 +76,9 @@ def test_output_generators_use_dynamic_state(tmp_path: Path, monkeypatch):
     text = brief.read_text(encoding="utf-8")
     assert "Rs. 1,07,800" in text
     assert "python main.py" in text
+
+
+def test_generate_cost_flow_chart_zero_totals(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(output_generator, "OUTPUT_DIR", tmp_path)
+    chart = output_generator.generate_cost_flow_chart({"cob_results": {}})
+    assert chart.exists() and chart.stat().st_size > 0
