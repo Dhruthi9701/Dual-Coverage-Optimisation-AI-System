@@ -324,7 +324,8 @@ def validate_extracted_state(state: dict) -> list[str]:
 # MAIN INTAKE AGENT
 # ─────────────────────────────────────────────────────────────
 
-def run_intake_agent():
+def run_intake_agent() -> dict:
+    """Run concurrent extraction, self-reflection, and validation, saving state.json."""
     print("\n" + "="*50)
     print("DuCO-Agent | INTAKE STATE")
     print("="*50)
