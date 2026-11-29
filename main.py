@@ -40,7 +40,8 @@ def print_banner() -> None:
 """)
 
 
-def check_env():
+def check_env() -> None:
+    """Verify GEMINI_API_KEY is configured before running intake."""
     key = os.environ.get("GEMINI_API_KEY", "")
     if not key:
         print("  [ERROR] GEMINI_API_KEY environment variable is not set.")
