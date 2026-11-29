@@ -83,7 +83,8 @@ class LetterPDF(FPDF):
         self.ln(2)
 
 
-def generate_aarav_preauth(state):
+def generate_aarav_preauth(state: dict) -> Path:
+    """Generate Aarav's surgical pre-authorization PDF from state."""
     print("  [OUTPUT] Generating Aarav pre-auth letter...")
     path = OUTPUT_DIR / "aarav_preauth_letter.pdf"
     mri  = state.get("mri_report", {})
