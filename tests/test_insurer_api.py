@@ -73,3 +73,9 @@ def test_request_pre_authorization_preserves_condition_order():
     )
     assert len(res.conditions) == len(set(res.conditions))
     assert res.conditions[0].startswith("MRI confirmation")
+
+
+def test_plan_details_to_dict_contains_expected_keys():
+    d = get_plan_details("Insurer2_PlanB").to_dict()
+    assert d["policy_number"] == "PLB-2024-AS-00441"
+    assert d["status"] == "active"
