@@ -44,6 +44,7 @@ Run individual steps:
 ```bash
 python main.py --step intake    # extract data from all 4 inputs
 python main.py --step cob       # calculate COB payments
+python main.py --step cob --force  # override INTAKE_FAILED guard
 python main.py --step output    # generate PDFs and chart
 ```
 
