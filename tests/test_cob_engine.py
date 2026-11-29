@@ -49,3 +49,13 @@ def test_calculate_cob_payment_with_unmet_deductible_and_oop_cap():
     assert res["patient_pays_inr"] == 1000.0
     assert "Out-of-pocket max applied" in res["oop_note"]
     assert audit_cob_math(res)["audit_passed"] is True
+
+
+def test_calculate_cob_payment_zero_billed():
+    plan_a = call_tool("get_plan_details", plan_key="Insurer1_PlanA")
+    plan_b = call_tool("get_plan_details", plan_key="Insurer2_PlanB")
+    res = calculate_cob_payment(0, plan_b, plan_a, "Aarav")
+    assert res["primary_pays_inr"] == 0
+    assert res["secondary_pays_inr"] == 0
+    assert res["patient_pays_inr"] == 0
+    assert audit_cob_math(res)["audit_passed"] is True
