@@ -57,3 +57,11 @@ def test_verify_coverage_unknown_plan_raises():
 def test_request_pre_authorization_unknown_plan_raises():
     with pytest.raises(ValueError):
         request_pre_authorization("Bad_Plan", ["29888"], "Aarav", ["S83.511A"])
+
+
+def test_request_pre_authorization_denied_for_uncovered_cpt():
+    res = request_pre_authorization(
+        "Insurer2_PlanB", ["29888", "99999"], "Aarav Sen", ["S83.511A"]
+    )
+    assert res.decision == "denied"
+    assert "99999" in res.denial_reason
