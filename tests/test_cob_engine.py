@@ -99,3 +99,18 @@ def test_run_cob_engine_blocks_incomplete_state_without_force(tmp_path, monkeypa
     monkeypatch.setattr(cob_engine, "STATE_PATH", state_file)
     with pytest.raises(RuntimeError):
         cob_engine.run_cob_engine(force=False)
+
+
+def test_run_cob_engine_allows_incomplete_state_with_force(tmp_path, monkeypatch):
+    from src.engine import cob_engine
+    from src.utils.helpers import save_state
+    state_file = tmp_path / "state.json"
+    save_state({
+        "agent_state": "INTAKE_FAILED",
+        "surgeon_estimate": {"procedures": [], "total_surgical_amount_inr": 0},
+        "pt_invoice": {"inferred_cpt_codes": [], "total_amount_inr": 0},
+    }, state_file)
+    monkeypatch.setattr(cob_engine, "STATE_PATH", state_file)
+    res = cob_engine.run_cob_engine(force=True)
+    assert res["agent_state"] == "OUTPUT_READY"
+    assert res["cob_results"]["family_summary"]["savings_percent"] == 0.0
