@@ -52,3 +52,8 @@ def test_call_tool_dispatcher_and_unknown_tool():
 def test_verify_coverage_unknown_plan_raises():
     with pytest.raises(ValueError):
         verify_coverage("Bad_Plan", ["29888"])
+
+
+def test_request_pre_authorization_unknown_plan_raises():
+    with pytest.raises(ValueError):
+        request_pre_authorization("Bad_Plan", ["29888"], "Aarav", ["S83.511A"])
